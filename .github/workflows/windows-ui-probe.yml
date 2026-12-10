@@ -1,0 +1,111 @@
+name: Windows desktop feasibility
+on:
+  push:
+    paths:
+      - '.github/workflows/windows-ui-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wpf-ui-probe:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check .NET and desktop session
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet --info
+          Write-Host "Interactive: $([Environment]::UserInteractive)"
+          Write-Host "Session: $((Get-Process -Id $PID).SessionId)"
+      - name: Start WPF test window and exercise editable field
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          @'
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+          $w = New-Object Windows.Window
+          $w.Title = 'WPF Synthetic UI Probe'
+          $w.Width = 760
+          $w.Height = 440
+          $w.WindowStartupLocation = 'CenterScreen'
+          $w.Topmost = $true
+          $w.Background = [Windows.Media.Brushes]::White
+          $panel = New-Object Windows.Controls.StackPanel
+          $panel.Margin = [Windows.Thickness]::new(32)
+          $heading = New-Object Windows.Controls.TextBlock
+          $heading.Text = 'Synthetic calculation test'
+          $heading.FontSize = 28
+          $heading.Margin = [Windows.Thickness]::new(0,0,0,20)
+          $panel.Children.Add($heading) | Out-Null
+          $edit = New-Object Windows.Controls.TextBox
+          $edit.FontSize = 22
+          $edit.Height = 44
+          [Windows.Automation.AutomationProperties]::SetAutomationId($edit, 'TestIncome')
+          $panel.Children.Add($edit) | Out-Null
+          $result = New-Object Windows.Controls.TextBlock
+          $result.FontSize = 30
+          $result.Margin = [Windows.Thickness]::new(0,24,0,0)
+          [Windows.Automation.AutomationProperties]::SetAutomationId($result, 'TestResult')
+          $edit.Add_TextChanged({
+            $n = 0
+            if ([int]::TryParse($edit.Text,[ref]$n)) {
+              $result.Text = 'Result: ' + (100000 - $n).ToString()
+            } else { $result.Text = 'Awaiting input' }
+          })
+          $panel.Children.Add($result) | Out-Null
+          $w.Content = $panel
+          $edit.Text = '12000'
+          $w.ShowDialog() | Out-Null
+          '@ | Set-Content -Encoding UTF8 probe.ps1
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-File', (Join-Path $PWD 'probe.ps1') -PassThru
+          try {
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $c = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'WPF Synthetic UI Probe')
+            $window = $null
+            for ($i=0; $i -lt 40; $i++) {
+              $window = $root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
+              if ($window) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if (!$window) { throw 'WPF window was not found by UI Automation' }
+            $editCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'TestIncome')
+            $edit = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$editCondition)
+            if (!$edit) { throw 'Editable field not found' }
+            $value = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            if ($value.Current.IsReadOnly) { throw 'Field is read-only' }
+            $value.SetValue('23456')
+            $resultCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'TestResult')
+            $result = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$resultCondition)
+            Start-Sleep -Milliseconds 500
+            if ($value.Current.Value -ne '23456' -or !$result -or $result.Current.Name -ne 'Result: 76544') { throw 'Input or calculation assertion failed' }
+            Write-Host 'UI Automation input and calculation PASS'
+            $rect = $window.Current.BoundingRectangle
+            $width = [int]$rect.Width; $height = [int]$rect.Height
+            if ($width -lt 300 -or $height -lt 200) { throw 'Invalid window bounds' }
+            $bmp = New-Object Drawing.Bitmap($width,$height)
+            $gfx = [Drawing.Graphics]::FromImage($bmp)
+            try {
+              $gfx.CopyFromScreen([int]$rect.X,[int]$rect.Y,0,0,$bmp.Size)
+              $bmp.Save((Join-Path $PWD 'artifacts/window.png'),[Drawing.Imaging.ImageFormat]::Png)
+              $colors = New-Object 'System.Collections.Generic.HashSet[int]'
+              for ($y=0; $y -lt $height; $y+=4) {
+                for ($x=0; $x -lt $width; $x+=4) { $null = $colors.Add($bmp.GetPixel($x,$y).ToArgb()) }
+              }
+              if ($colors.Count -lt 8) { throw 'Screenshot appears blank or nearly uniform' }
+              Write-Host "Desktop screenshot captured; sampled colors: $($colors.Count)"
+            } finally { $gfx.Dispose(); $bmp.Dispose() }
+          } finally {
+            if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+      - name: Upload synthetic screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-wpf-window
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
