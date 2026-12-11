@@ -55,7 +55,7 @@ public sealed class MainWindow : Window
         FontFamily=new FontFamily("Yu Gothic UI"); FontSize=14;
         var root=new DockPanel();
         var header=new StackPanel{Background=white};
-        var navbar=new WrapPanel{Margin=new Thickness(16,6,16,6)};
+        var navbar=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(12,4,12,4)};
         var brand=T("▦  生活保護費検算",16,true);brand.Margin=new(0,0,16,0);navbar.Children.Add(brand);
         var version=T("v"+(typeof(MainWindow).Assembly.GetName().Version?.ToString(3)??""),12,true);version.Margin=new(0,0,16,0);navbar.Children.Add(version);
         string[] names={"当月にやること","見込み報告一覧","給与明細報告一覧","月別支給明細・検算","計算・変更履歴","設定"};
@@ -65,11 +65,11 @@ public sealed class MainWindow : Window
             int ix=i;var b=Btn(glyphs[i]+"  "+names[i],ids[i],()=>{
                 if(!Save())return;
                 if(ix<=2){tab=0;sub=ix;}else{tab=ix-2;sub=0;}Render();
-            });AutomationProperties.SetName(b,names[i]);b.Padding=new(12,6,12,6);nav.Add(b);navbar.Children.Add(b);
+            });AutomationProperties.SetName(b,names[i]);b.Padding=new(9,4,9,4);b.MinHeight=30;nav.Add(b);navbar.Children.Add(b);
         }
-        header.Children.Add(navbar);
+        header.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left,Child=navbar});
         header.Children.Add(new Border{Height=1,Background=line});
-        var bar=new DockPanel{Margin=new Thickness(20,8,20,5)};
+        var bar=new DockPanel{Margin=new Thickness(20,5,20,2)};
         var months=new StackPanel{Orientation=Orientation.Horizontal};
         months.Children.Add(Btn("前年","yearPrev",()=>Move(-12)));
         months.Children.Add(Btn("‹ 前月","monthPrev",()=>Move(-1)));
@@ -78,7 +78,7 @@ public sealed class MainWindow : Window
         months.Children.Add(Btn("翌年","yearNext",()=>Move(12)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
         title.FontSize=25;title.FontWeight=FontWeights.Bold;bar.Children.Add(title);header.Children.Add(bar);
-        status.Margin=new(20,0,20,7);status.Foreground=muted;status.Text="試作版・制度基準表の移植前／旧版の保存先は変更しません";header.Children.Add(status);
+        status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・制度基準表の移植前／旧版の保存先は変更しません";header.Children.Add(status);
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Background=white,LastChildFill=true,Margin=new Thickness(0),Height=46};
         var save=Btn("今すぐ保存","save",()=>Save());save.Background=ink;save.Foreground=white;save.Margin=new(8,5,20,5);
@@ -86,7 +86,7 @@ public sealed class MainWindow : Window
         savedMessage.Text="入力はこの版専用の保存先に自動保存";savedMessage.FontSize=12;savedMessage.Foreground=muted;savedMessage.Margin=new(20,0,0,0);savedMessage.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(savedMessage);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;scroll.Content=page;AutomationProperties.SetAutomationId(scroll,"pageScroll");
-        page.Margin=new(24,10,24,20);root.Children.Add(scroll);
+        page.Margin=new(24,4,24,16);root.Children.Add(scroll);
         var overlay=new Grid();overlay.Children.Add(root);
         var toastBody=new DockPanel();
         var closeToast=Btn("×","closeToast",()=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;});
@@ -97,7 +97,7 @@ public sealed class MainWindow : Window
         var toastText=new StackPanel();toastText.Children.Add(T("保存しました",16,true));toastDetail.FontSize=12;toastText.Children.Add(toastDetail);toastBody.Children.Add(toastText);
         toast.Background=white;toast.BorderBrush=line;toast.BorderThickness=new(1);toast.CornerRadius=new(10);toast.Padding=new(12,8,8,8);
         toast.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=10,ShadowDepth=1,Opacity=.12};
-        toast.HorizontalAlignment=HorizontalAlignment.Right;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Margin=new(0,0,20,58);toast.Child=toastBody;overlay.Children.Add(toast);
+        toast.HorizontalAlignment=HorizontalAlignment.Right;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Margin=new(0,0,20,50);toast.Child=toastBody;overlay.Children.Add(toast);
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;};Content=overlay;
         timer.Tick+=(_,_)=>{timer.Stop();Save();};
         Closing+=(_,e)=>{timer.Stop();if(!Save())e.Cancel=true;};
@@ -130,7 +130,7 @@ public sealed class MainWindow : Window
         building=true;try{
             if(resultCircle.Parent is Panel oldIconParent)oldIconParent.Children.Remove(resultCircle);
             if(resultWord.Parent is Panel oldWordParent)oldWordParent.Children.Remove(resultWord);
-            page.Children.Clear();outputs.Clear();
+            page.Children.Clear();outputs.Clear();toastTimer.Stop();toast.Visibility=Visibility.Collapsed;
             monthLabel.Text=YM(month);
             int selected=tab==0?sub:tab+2;
             title.Text=new[]{"当月にやること","見込み報告一覧","給与明細報告一覧","月別支給明細・検算","計算・変更履歴","設定"}[selected];
@@ -146,15 +146,15 @@ public sealed class MainWindow : Window
     {Field(p,label,field,S(field),v=>store.State.Settings[field]=v,num);}
     private void CompareRow(Panel parent,string label,string left,string right,string? leftResult=null,string? rightResult=null,string? note=null,bool compact=false)
     {
-        var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,1,0,1);Put(row,T(label,14),0);
+        var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,compact?0:1,0,compact?0:1);Put(row,T(label,14),0);
         var a=new StackPanel{Margin=new(10,0,6,0)};var b=new StackPanel{Margin=new(10,0,0,0)};
         void Add(StackPanel panel,string field,string? result)
         {
-            if(result!=null){Out(panel,result);if(compact)((TextBlock)panel.Children[panel.Children.Count-1]).Margin=new(0,3,0,3);}
+            if(result!=null){Out(panel,result);if(compact)((TextBlock)panel.Children[panel.Children.Count-1]).Margin=new(0,1,0,1);}
             else
             {
                 var input=Input(field,M(field),v=>store.Set(Key(month),field,v));
-                if(compact){input.MinHeight=30;input.Height=31;input.Padding=new(8,2,8,2);input.Margin=new(0,1,0,1);}
+                if(compact){input.MinHeight=23;input.Height=25;input.Padding=new(6,0,6,0);input.Margin=new(0,1,0,1);}
                 panel.Children.Add(input);
             }
         }
@@ -169,8 +169,8 @@ public sealed class MainWindow : Window
     private void AuditPage()
     {
         var top=Card("",true);
-        var meta=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,8)};
-        meta.Children.Add(T(YM(month)+"分",24,true));
+        var meta=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,3)};
+        meta.Children.Add(T(YM(month)+"分",23,true));
         meta.Children.Add(T("  │  世帯："+(S("count")==""?"未設定":S("count")+"人")+"  │  年齢："+(S("age")==""?"未設定":S("age"))+"  │  住宅扶助："+(S("rent")==""?"未設定":S("rent")+"円"),13));
         top.Children.Add(meta);
         var grid=GridCols(2,2,1.12);
@@ -180,12 +180,12 @@ public sealed class MainWindow : Window
             block.Children.Add(T(group==0?"役所の支給額":"自分の計算結果",17,true));
             var amounts=GridCols(1,1);
             for(int j=0;j<2;j++){
-                var p=new StackPanel{Margin=new(6,4,8,0)};
+                var p=new StackPanel{Margin=new(6,1,8,0)};
                 p.Children.Add(T(j==0?"精算後支給額":"総支給額",13,true));
                 if(group==0&&j==1){
                     var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v));
-                    input.FontSize=24;input.FontWeight=FontWeights.Bold;input.MinHeight=34;input.Padding=new(4,1,4,1);p.Children.Add(input);
-                }else Out(p,group==0?"oPost":j==0?"sPost":"sTotal",26,true,TextAlignment.Left);
+                    input.FontSize=23;input.FontWeight=FontWeights.Bold;input.MinHeight=30;input.Padding=new(4,1,4,1);p.Children.Add(input);
+                }else {Out(p,group==0?"oPost":j==0?"sPost":"sTotal",25,true,TextAlignment.Left);((TextBlock)p.Children[p.Children.Count-1]).Margin=new(0,1,0,1);}
                 Put(amounts,p,j);
             }
             block.Children.Add(amounts);Put(grid,block,group);
@@ -211,21 +211,21 @@ public sealed class MainWindow : Window
         CompareRow(baseCard,"⑦ 期末一時扶助","oTerm","sTerm",compact:true);
         CompareRow(baseCard,"調整一時支払","oExtra","sExtra",compact:true);
         CompareRow(baseCard,"⑧ 総支給額","","",leftResult:"oComputed",rightResult:"sComputed",compact:true);
-        Out(baseCard,"oNoticeCheck",12,false,TextAlignment.Left);
+        Out(baseCard,"oNoticeCheck",12,false,TextAlignment.Left);outputs["oNoticeCheck"].Margin=new(0,2,0,2);
         Put(body,baseCard,0);
         var right=new StackPanel{Margin=new(10,0,0,0)};
         var months=Audit.ReportMonths(month);
         right.Children.Add(T("▤  当月の見込み収入認定額の計算",17,true));
         right.Children.Add(T($"{YM(months.ForecastWork)}勤務分（{Pay(months.ForecastPay)}）",13));
         Out(right,"forecastFormula",15,true,TextAlignment.Left);
-        right.Children.Add(Btn("詳細を表示  ﹀","jumpForecast",()=>forecastSection?.BringIntoView()));
-        right.Children.Add(new Border{Height=1,Background=line,Margin=new(0,10,0,10)});
+        var forecastJump=Btn("詳細を表示  ﹀","jumpForecast",()=>forecastSection?.BringIntoView());forecastJump.MinHeight=25;forecastJump.Padding=new(8,1,8,1);right.Children.Add(forecastJump);
+        right.Children.Add(new Border{Height=1,Background=line,Margin=new(0,7,0,7)});
         right.Children.Add(T("⚖  前月分の精算",17,true));
         right.Children.Add(T($"{YM(months.ActualWork)}勤務分（{Pay(months.ActualPay)}）",13));
         Out(right,"actualAmount",16,true,TextAlignment.Left);
         Out(right,"actualFormula",14,false,TextAlignment.Left);
         Out(right,"settlementFormula",15,true,TextAlignment.Left);
-        right.Children.Add(Btn("詳細を表示  ﹀","jumpActual",()=>actualSection?.BringIntoView()));
+        var actualJump=Btn("詳細を表示  ﹀","jumpActual",()=>actualSection?.BringIntoView());actualJump.MinHeight=25;actualJump.Padding=new(8,1,8,1);right.Children.Add(actualJump);
         Put(body,right,1);page.Children.Add(body);
         var diff=Card("",true);
         var details=GridCols(1,1);
@@ -447,7 +447,7 @@ public sealed class MainWindow : Window
     }
     private void History()
     {
-        var c=Card("計算・変更履歴");
+        var c=Card("");
         foreach(var entry in store.State.History.Where(x=>x.Month==Key(month)).Reverse().Take(100))
         {c.Children.Add(T(entry.Timestamp,12,false,muted));c.Children.Add(T(entry.Description));c.Children.Add(new Border{Height=1,Background=line,Margin=new(0,8,0,8)});}
         if(!store.State.History.Any(x=>x.Month==Key(month)))c.Children.Add(T("この月の履歴はありません"));
