@@ -74,6 +74,31 @@ public static class LegacyImport
         string F(long x)=>x.ToString(CultureInfo.InvariantCulture);
         return (new(){["city"]=s["CITY"],["count"]=F(n),["age"]=s["AGE1"],["rent"]=F(rent),["first"]=F((sum*ratios[n-1]+99)/100),["second"]=F(second[n-1]),["special"]=F(sp),["verifiedProfile"]="0"},F(w),F(t));
     }
+    // Native appendtrace writes a UTF-16LE BOM followed by versioned UTC headers.
+    // Keep the original text, including formula operands and recorded settings.
+    private static void ImportHistory(LocalState state,string name,byte[] bytes,List<string> warnings)
+    {
+        var match=System.Text.RegularExpressions.Regex.Match(name,@"^history-(\d{4}-\d{2})\.txt$");
+        if(!match.Success||!DateOnly.TryParseExact(match.Groups[1].Value+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+        {warnings.Add(name+": unknown history filename; archived only.");return;}
+        string month=match.Groups[1].Value;
+        if(bytes.Length>16*1024*1024||bytes.Length<2||bytes.Length%2!=0||bytes[0]!=0xff||bytes[1]!=0xfe)
+        {warnings.Add(name+": unsupported history encoding or size; archived only.");return;}
+        string raw;
+        try{raw=new UnicodeEncoding(false,true,true).GetString(bytes,2,bytes.Length-2);}
+        catch(DecoderFallbackException){warnings.Add(name+": malformed UTF-16; archived only.");return;}
+        var headers=System.Text.RegularExpressions.Regex.Matches(raw,@"(?m)^--- v[0-9]+(?:\.[0-9]+)+ (\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) UTC ---\r?$");
+        void Add(string stamp,string body){if(!string.IsNullOrWhiteSpace(body))state.History.Add(new(stamp,month,body));}
+        if(headers.Count==0){Add("旧版履歴（記録日時不明）",raw);return;}
+        Add("旧版履歴（記録日時不明）",raw[..headers[0].Index]);
+        for(int i=0;i<headers.Count;i++)
+        {
+            var h=headers[i];int end=i+1<headers.Count?headers[i+1].Index:raw.Length;
+            string stamp=DateTime.TryParseExact(h.Groups[1].Value,"yyyy/MM/dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var dt)
+                ?"旧版 "+dt.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture)+" UTC":"旧版履歴（記録日時不明）";
+            Add(stamp,raw[h.Index..end]);
+        }
+    }
     public static ImportResult CreateCandidate(string source,string destination)
     {
         source=Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
@@ -106,6 +131,7 @@ public static class LegacyImport
                     var m=LegacyMigration.Stage(name,bytes);
                     if(!months.TryAdd(m.BenefitMonth,m))throw new InvalidDataException("Multiple records for "+m.BenefitMonth+"; no automatic selection");
                 }
+                else if(name.StartsWith("history-",StringComparison.Ordinal))ImportHistory(store.State,name,bytes,warnings);
                 else if(name=="settings-caseworker.dat")
                 {
                     if(bytes.Length!=160)throw new InvalidDataException("Invalid caseworker file length");
@@ -147,7 +173,7 @@ public static class LegacyImport
                     warnings.Add(m.BenefitMonth+": "+field.Key+" preserved in original record; not activated.");
                 store.State.History.Add(new("旧版移行",m.BenefitMonth,"旧版 "+m.Version+" の入力を移行候補として保存。元の履歴・バックアップは LegacyOriginals に保持。法令基準・全項目の等価性は未確認。"));
             }
-            warnings.Add("Candidate only: legacy history and backups are archived, not restored into the active history list. Rates reproduce the old calculation, not verified statutory amounts. Review before production use.");
+            warnings.Add("Candidate only: readable legacy history is included with original UTC labels; all originals and backups are archived. Backups are not activated. Rates reproduce the old calculation, not verified statutory amounts. Review before production use.");
             var result=new ImportResult(months.Count,months.Values.Count(m=>m.ReportInputs.Values.Any(v=>v!=""&&v!="0")),archive,warnings);
             store.Save();
             File.WriteAllText(Path.Combine(temp,"migration-report.json"),JsonSerializer.Serialize(result,Json),new UTF8Encoding(false));
