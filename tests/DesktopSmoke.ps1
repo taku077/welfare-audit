@@ -16,8 +16,8 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
 New-Item -ItemType Directory -Force artifacts | Out-Null
 $script:p=$null; $script:w=$null
-function Start-App {
-  $script:p=Start-Process $Exe -ArgumentList @('--data-dir',('"{0}"' -f $data),'--month','2032-03') -PassThru
+function Start-App([string]$Month='2032-03') {
+  $script:p=Start-Process $Exe -ArgumentList @('--data-dir',('"{0}"' -f $data),'--month',$Month) -PassThru
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
   for($i=0;$i -lt 60;$i++){
     $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
@@ -206,7 +206,35 @@ try{
   Click 'nav2'
   Capture 'history'
   Stop-App
-  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence and screenshots'
+  Start-App '2026-12'
+  Click 'nav3'
+  Set-Field 'count' '1'
+  Set-Field 'age' '45'
+  Set-Field 'rent' '30000'
+  (Find 'verifiedProfile').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Click 'nav1'
+  Set-Field 'sfGross' '0'
+  Set-Field 'sAdjOverride' '0'
+  Assert-Text 'sMin' '104,210 円'
+  Assert-Text 'sAid' '期末 11,890 円 ＋ 調整 0 円'
+  Assert-Text 'sTotal' '116,100 円'
+  Capture 'verified-rates'
+  Set-Field 'sTerm' '10000'
+  Assert-Text 'sTotal' '114,210 円'
+  Set-Field 'sTerm' ''
+  Assert-Text 'sTotal' '116,100 円'
+  Click 'yearNext'
+  Assert-Text 'sMin' '未確定'
+  Click 'yearPrev'
+  Assert-Text 'sMin' '104,210 円'
+  Click 'nav3'
+  (Find 'verifiedProfile').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Assert-Field 'first' '45000'
+  Assert-Field 'second' '33000'
+  Click 'nav1'
+  Assert-Text 'sMin' '109,000 円'
+  Stop-App
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile and screenshots'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
