@@ -44,7 +44,7 @@ public static class Audit
         if (input.RecognitionOverride is long r) return new(basic,r);
         if (input.Gross is not long gross || basic is not long deduction) return new(basic,null);
         return new(basic,Math.Max(0, checked(gross-(input.Transit??0)-deduction
-            -(actual?(input.Insurance??0):0)-(actual?(input.OtherExpense??0):0))));
+            -(input.Insurance??0)-(actual?(input.OtherExpense??0):0))));
     }
     public sealed record Settlement(long Before,long After,long Adjustment);
     public static Settlement? Reconcile(long? previousMinimum,long? previousEstimate,
