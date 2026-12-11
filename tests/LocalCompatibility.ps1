@@ -217,8 +217,8 @@ function Stop-App {
   foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','oComputed','sComputed','settlementFormula','overallVerdict')){
     $el=Find $id
     if($el.Current.IsOffscreen){throw "Required overview element not visible: $id"}
-    $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
-    if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
+    $r=$el.Current.BoundingRectangle; $windowBounds=$script:w.Current.BoundingRectangle
+    if($r.IsEmpty -or $r.Top -lt $windowBounds.Top -or $r.Bottom -gt $windowBounds.Bottom -or $r.Left -lt $windowBounds.Left -or $r.Right -gt $windowBounds.Right){throw "Required overview element clipped: $id $r"}
   }
   Checkpoint 'monthly'
   Set-Field 'notice' '125700'
