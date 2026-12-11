@@ -1,0 +1,5 @@
+# Migration foundation
+This is an initial, non-product migration of the legacy arithmetic, report-month relationships and fixed-width read-only record decoder to .NET. All fixtures are invented.
+The core exposes separate before/after/total amounts, optional-zero and required-missing semantics, and independent inputs for comparison. An unresolved automatic settlement is represented as null by Reconcile; a caller must explicitly label any provisional zero in a UI. The legacy basic-deduction formula is carried forward for regression only; statutory validity is not certified. Official values must never be synthesized from self values. Minimum/term/winter rate tables and versioned rules are not yet ported or verified.
+The decoder supports WAV02, WAV05, WAV09, WAV16, WAV17 with WAS02 settings, preserving raw fields. WLT01 and settings validation/import mapping, storage location, backup/atomic write and full migration are pending. No legacy file is overwritten. This is not a release.
+Next: versioned rate tables, end-to-end state and independent calculations, real WPF UI, actual Windows input/restart/screenshot tests, packaging.
