@@ -1,0 +1,128 @@
+param([Parameter(Mandatory=$true)][string]$Exe)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+$Exe=(Resolve-Path $Exe).Path
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
+New-Item -ItemType Directory -Force artifacts | Out-Null
+$p=$null; $w=$null
+function Start-App {
+  $script:p=Start-Process $Exe -ArgumentList @('--data-dir',('"{0}"' -f $data),'--month','2032-03') -PassThru
+  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$p.Id)
+  for($i=0;$i -lt 60;$i++){
+    $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
+    if($w){return}
+    if($p.HasExited){throw 'Application exited during startup'}
+    Start-Sleep -Milliseconds 500
+  }
+  throw 'Window not found'
+}
+function Find([string]$id){
+  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+  for($i=0;$i -lt 20;$i++){
+    $el=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)
+    if($el){return $el}
+    Start-Sleep -Milliseconds 150
+  }
+  throw "Control not found: $id"
+}
+function Click([string]$id){
+  (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep -Milliseconds 300
+}
+function Set-Field([string]$id,[string]$value){
+  $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if($pattern.Current.IsReadOnly){throw "Field is read-only: $id"}
+  $pattern.SetValue($value)
+  if($pattern.Current.Value -ne $value){throw "Input did not persist: $id"}
+}
+function Assert-Field([string]$id,[string]$value){
+  $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if($pattern.Current.Value -ne $value){throw "Unexpected value: $id"}
+}
+function Assert-Text([string]$id,[string]$value){
+  $actual=(Find $id).Current.Name
+  if($actual -ne $value){throw "Unexpected text: $id expected [$value] got [$actual]"}
+}
+function Capture([string]$name){
+  Start-Sleep -Milliseconds 400
+  $r=$w.Current.BoundingRectangle
+  $bmp=New-Object Drawing.Bitmap([int]$r.Width,[int]$r.Height)
+  $g=[Drawing.Graphics]::FromImage($bmp)
+  try{
+    $g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $PWD "artifacts/$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    $colors=New-Object 'System.Collections.Generic.HashSet[int]'
+    for($y=0;$y -lt $bmp.Height;$y+=8){for($x=0;$x -lt $bmp.Width;$x+=8){$null=$colors.Add($bmp.GetPixel($x,$y).ToArgb())}}
+    if($colors.Count -lt 8){throw "Blank screenshot: $name"}
+    Write-Host "Captured $name ($($colors.Count) sampled colors)"
+  }finally{$g.Dispose();$bmp.Dispose()}
+}
+function Stop-App {
+  $p.Refresh()
+  if(!$p.HasExited){
+    if(!$p.CloseMainWindow()){throw 'Could not close application'}
+    if(!$p.WaitForExit(15000)){throw 'Application failed to close cleanly'}
+  }
+}
+try{
+  Start-App
+  Click 'nav3'
+  Set-Field 'first' '45000'
+  Set-Field 'second' '33000'
+  Set-Field 'rent' '42000'
+  Set-Field 'special' '1000'
+  Set-Field 'city' '架空市'
+  Capture 'settings'
+  Click 'nav1'
+  Set-Field 'oMin' '121000'
+  Set-Field 'ofGross' '24000'
+  Set-Field 'ofTransit' '1300'
+  Set-Field 'ofBasic' '16000'
+  Set-Field 'sfGross' '24000'
+  Set-Field 'sfTransit' '1300'
+  Set-Field 'sfBasic' '16000'
+  Set-Field 'sAdjOverride' '-1900'
+  Set-Field 'oAdj' '-1900'
+  Set-Field 'oTerm' '12300'
+  Set-Field 'sTerm' '12300'
+  Set-Field 'notice' '124700'
+  Assert-Text 'sPost' '112,400 円'
+  Assert-Text 'sTotal' '124,700 円'
+  Assert-Text 'totalDiff' '0 円（一致）'
+  Capture 'monthly'
+  Click 'jumpForecast'
+  Capture 'forecast'
+  Click 'nav0'
+  Click 'reportTab0'
+  Set-Field 'fGross' '27000'
+  Set-Field 'fTransit' '1500'
+  Set-Field 'fDate' '2032/03/08'
+  Set-Field 'fTrips' '2'
+  Set-Field 'aGross' '26000'
+  Set-Field 'aDate' '2032/03/06'
+  (Find 'fDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  (Find 'aDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Capture 'checklist'
+  Click 'reportTab1'
+  Capture 'estimate-list'
+  Click 'reportTab2'
+  Capture 'actual-list'
+  Click 'save'
+  if(!(Test-Path (Join-Path $data 'preview-state.json'))){throw 'No saved data'}
+  Stop-App
+  Start-App
+  Assert-Field 'notice' '124700'
+  Assert-Field 'sfGross' '24000'
+  Assert-Text 'sTotal' '124,700 円'
+  Click 'nav0'
+  Click 'reportTab0'
+  Assert-Field 'fGross' '27000'
+  Assert-Field 'aGross' '26000'
+  Click 'nav2'
+  Capture 'history'
+  Stop-App
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence and screenshots'
+}finally{
+  if($p -and !$p.HasExited){Stop-Process -Id $p.Id -Force}
+}
