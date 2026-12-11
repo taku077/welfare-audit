@@ -77,11 +77,11 @@ public sealed class MainWindow : Window
         header.Children.Add(new Border{Height=1,Background=line});
         var bar=new DockPanel{Margin=new Thickness(20,5,20,2)};
         var months=new StackPanel{Orientation=Orientation.Horizontal};
-        months.Children.Add(Btn("前年","yearPrev",()=>Move(-12)));
-        months.Children.Add(Btn("‹ 前月","monthPrev",()=>Move(-1)));
+        months.Children.Add(PeriodButton("前年","yearPrev",()=>Move(-12)));
+        months.Children.Add(PeriodButton("‹ 前月","monthPrev",()=>Move(-1)));
         monthLabel.FontSize=15;monthLabel.FontWeight=FontWeights.Bold;monthLabel.Margin=new(8,0,14,0);monthLabel.VerticalAlignment=VerticalAlignment.Center;months.Children.Add(monthLabel);
-        months.Children.Add(Btn("翌月 ›","monthNext",()=>Move(1)));
-        months.Children.Add(Btn("翌年","yearNext",()=>Move(12)));
+        months.Children.Add(PeriodButton("翌月 ›","monthNext",()=>Move(1)));
+        months.Children.Add(PeriodButton("翌年","yearNext",()=>Move(12)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
         title.FontSize=25;title.FontWeight=FontWeights.Bold;bar.Children.Add(title);header.Children.Add(bar);
         status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・限定基準／旧版の保存先は変更しません";header.Children.Add(status);
@@ -110,6 +110,12 @@ public sealed class MainWindow : Window
         Render();
     }
     private TextBlock T(string text,int size=14,bool bold=false,Brush? brush=null)=>new(){Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=brush??ink,VerticalAlignment=VerticalAlignment.Center};
+    private Button PeriodButton(string text,string id,Action action)
+    {
+        var button=Btn(text,id,action);
+        button.Style=(Style)FindResource("PeriodNavigationButton");
+        return button;
+    }
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
     private Button DetailJump(string id,Action action)
     {
