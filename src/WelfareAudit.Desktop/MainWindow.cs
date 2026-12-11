@@ -550,6 +550,7 @@ public sealed class MainWindow : Window
         actions.Children.Add(Btn("既存の保存先を開く","openStorage",()=>StorageAction("open")));
         actions.Children.Add(Btn("旧版データを取り込む","importStorage",()=>StorageAction("import")));
         actions.Children.Add(Btn("バックアップから復元","restoreStorage",()=>StorageAction("restore")));
+        actions.Children.Add(Btn("旧版の月別バックアップから復元","restoreLegacyMonth",()=>StorageAction("restoreMonth")));
         f.Children.Add(actions);
     }
     private string? ChooseFolder(string caption)
@@ -572,16 +573,24 @@ public sealed class MainWindow : Window
             }
             string? source=action is "import" or "open"?ChooseFolder(action=="import"?"旧版の保存フォルダーを選択":"新版の保存フォルダーを選択"):store.Folder;
             if(source is null)return;
+            if(action=="restoreMonth")
+            {
+                var picker=new Microsoft.Win32.OpenFileDialog{Title=YM(month)+"分の旧版バックアップを選択",Filter="旧版バックアップ (*.dat)|*.dat",CheckFileExists=true,Multiselect=false};
+                var archived=Path.Combine(store.Folder,"LegacyOriginals","Backup");
+                if(Directory.Exists(archived))picker.InitialDirectory=archived;
+                if(picker.ShowDialog(this)!=true)return;
+                source=picker.FileName;
+            }
             if(action=="open"&&Path.GetFullPath(source).Equals(Path.GetFullPath(store.Folder),StringComparison.OrdinalIgnoreCase))return;
             string destination=source;
             if(action!="open")
             {
                 string? parent=ChooseFolder("新しい保存フォルダーを作成する場所を選択");
                 if(parent is null)return;
-                destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action=="restore"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
+                destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action is "restore" or "restoreMonth"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
             }
-            string operation=action=="import"?"旧版データの取り込み":action=="restore"?"直前の保存バックアップからの復元":action=="copy"?"現在のデータを新しい保存先へコピー":"既存の保存データを開く";
-            string note=action=="restore"?"\n復元時点より後の変更は復元先に反映されません。":action=="import"?"\n旧版の計算基準を再現する移行候補です。移行報告の警告と金額を確認してください。":"";
+            string operation=action=="import"?"旧版データの取り込み":action=="restore"?"直前の保存バックアップからの復元":action=="restoreMonth"?YM(month)+"分の旧版バックアップからの復元":action=="copy"?"現在のデータを新しい保存先へコピー":"既存の保存データを開く";
+            string note=action=="restoreMonth"?"\n対象月の検算・前月の報告を復元し、新版独自の関連上書き項目は解除します。他の月の入力・履歴は保持しますが、後続月の自動参照額が変わる場合があります。":action=="restore"?"\n復元時点より後の変更は復元先に反映されません。":action=="import"?"\n旧版の計算基準を再現する移行候補です。移行報告の警告と金額を確認してください。":"";
             if(MessageBox.Show(this,operation+"\n\n保存先："+destination+"\n\n現在のデータを残したまま保存先を切り替えます。"+note+"\n実行しますか？","保存先の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             timer.Stop();
             if(!Save())return;
@@ -591,6 +600,7 @@ public sealed class MainWindow : Window
                 case "copy":store.CopyToNewFolder(destination);break;
                 case "import":LegacyImport.CreateCandidate(source,destination);break;
                 case "restore":Store.RestoreBackupCandidate(source,destination);break;
+                case "restoreMonth":LegacyImport.RestoreMonthCandidate(store,source,Key(month),destination);break;
                 case "open":if(!File.Exists(Path.Combine(destination,"preview-state.json")))throw new IOException("新版の保存ファイルが見つかりません。");break;
                 default:throw new InvalidOperationException("未対応の操作です。");
             }
