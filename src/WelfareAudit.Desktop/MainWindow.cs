@@ -26,7 +26,7 @@ public sealed class MainWindow : Window
     private readonly Border toast=new(){Visibility=Visibility.Collapsed};
     private readonly TextBlock toastDetail=new();
     private readonly TextBlock monthLabel=new();
-    private readonly DockPanel forecastHeader=new(){Margin=new(24,5,24,2)};
+    private readonly DockPanel forecastHeader=new(){Margin=new(24,1,24,1)};
     private DockPanel normalHeader=null!,saveFooter=null!;
     private int? forecastDisplayYear;
     private int forecastDisplayRange;
@@ -487,7 +487,7 @@ public sealed class MainWindow : Window
                 Style=(Style)FindResource("ForecastYearSelector"),Background=white,BorderBrush=line,BorderThickness=new(1),VerticalAlignment=VerticalAlignment.Center};
             AutomationProperties.SetAutomationId(box,id);return box;
         }
-        var years=Filter("forecastYearFilter",130,choices.Select(x=>x.Text).ToArray(),selected);
+        var years=Filter("forecastYearFilter",136,choices.Select(x=>x.Text).ToArray(),selected);
         years.SelectionChanged+=(_,_)=>{if(building||years.SelectedIndex<0)return;var option=choices[years.SelectedIndex];forecastDisplayYear=option.Year;forecastDisplayRange=option.Range;Render();};
         filters.Children.Add(T("表示年度",11,false,muted));years.Margin=new(8,0,18,0);filters.Children.Add(years);
         filters.Children.Add(T("表示",11,false,muted));
@@ -495,15 +495,15 @@ public sealed class MainWindow : Window
         states.Margin=new(8,0,0,0);states.SelectionChanged+=(_,_)=>{if(building||states.SelectedIndex<0)return;reportFilter=states.SelectedIndex;Render();};
         filters.Children.Add(states);DockPanel.SetDock(filters,Dock.Right);forecastHeader.Children.Add(filters);
         var heading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        heading.Children.Add(ReportIcon("document",20));
+        var headingIcon=ReportIcon("document",18);headingIcon.Margin=new(0,0,17,0);heading.Children.Add(headingIcon);
         var words=new StackPanel();
-        words.Children.Add(T("見込み報告一覧",20,true));
+        words.Children.Add(T("見込み報告一覧",19,true));
         words.Children.Add(T("給与見込みの報告予定と報告済みの一覧です。",11,false,muted));
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
     {
-        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,3,0,6)};
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,1,0,4)};
         row.Children.Add(ReportIcon("person",15));
         row.Children.Add(T("担当ケースワーカー："+(S("worker")==""?"未設定":S("worker")),13,true));
         string updated=File.Exists(store.PathName)?File.GetLastWriteTime(store.PathName).ToString("yyyy/MM/dd HH:mm"):"未保存";
@@ -585,7 +585,7 @@ public sealed class MainWindow : Window
             header.Margin=forecast?new(0,0,0,1):new(0,9,0,5);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
-                var row=ReportColumns();row.Margin=forecast?new(0,0,0,0):new(0,6,0,6);if(forecast)row.MinHeight=20;
+                var row=ReportColumns();row.Margin=forecast?new(0,0,0,0):new(0,6,0,6);if(forecast)row.MinHeight=18;
                 var state=new StackPanel{Orientation=Orientation.Horizontal};
                 var badge=new Border{Width=forecast?(done?11:8):15,Height=forecast?(done?11:8):15,CornerRadius=new(8),Background=done?success:forecast?B("#F59E0B"):pending,Margin=forecast?new(14,0,5,0):new(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
                 if(done)badge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=forecast?8:11,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -609,18 +609,18 @@ public sealed class MainWindow : Window
                 if(forecast){
                     var edit=Btn("⋯","edit"+p+Key(d),()=>{});
                     edit.BorderThickness=new(0);edit.BorderBrush=Brushes.Transparent;edit.Background=white;
-                    edit.Padding=new(0);edit.Margin=new(0);edit.MinHeight=20;
+                    edit.Padding=new(0);edit.Margin=new(0);edit.MinHeight=18;
                     ((TextBlock)edit.Content).FontSize=14;AutomationProperties.SetName(edit,"操作");edit.ToolTip="操作";
-                    var menu=new ContextMenu{Background=white,BorderBrush=line,BorderThickness=new(1),Padding=new(3),PlacementTarget=edit,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+                    var menu=new ContextMenu{Style=(Style)FindResource("ForecastRowMenu"),Width=100,Background=white,BorderBrush=line,BorderThickness=new(1),Padding=new(3),PlacementTarget=edit,Placement=System.Windows.Controls.Primitives.PlacementMode.Relative};
                     string detail=$"勤務対象年月：{YM(d.AddMonths(-1))}勤務分\n給与：{Pay(d)}\n保護費反映月：{YM(d.AddMonths(1))}支給分\n報告日・予定日：{date}\n見込み額：{amount}\n通勤回数：{trips}\n交通費：{shownTransit}\n担当者：{workerName}\n備考：{M(p+"Memo",d)}";
                     void Item(string title,string icon,Action action){
-                        var item=new MenuItem{FontSize=12,Padding=new(4,2,4,2),Header=title,Icon=ReportIcon(icon,12)};
+                        var item=new MenuItem{Style=(Style)FindResource("ForecastRowMenuItem"),FontSize=12,Padding=new(4,2,4,2),Header=title,Icon=ReportIcon(icon,12)};
                         item.Click+=(_,_)=>action();menu.Items.Add(item);
                     }
                     Item("編集","edit",Edit);
                     Item("詳細を見る","document",()=>MessageBox.Show(this,detail,"見込み報告の詳細",MessageBoxButton.OK,MessageBoxImage.Information));
                     Item("コピー","copy",()=>{try{Clipboard.SetText(detail);}catch(Exception ex){MessageBox.Show(this,ex.Message,"コピーできませんでした");}});
-                    edit.ContextMenu=menu;edit.Click+=(_,_)=>menu.IsOpen=true;Put(row,edit,8);
+                    edit.ContextMenu=menu;edit.Click+=(_,_)=>{menu.HorizontalOffset=edit.ActualWidth-menu.Width;menu.VerticalOffset=edit.ActualHeight;menu.IsOpen=true;};Put(row,edit,8);
                 }else{
                     var edit=Btn("⋯","edit"+p+Key(d),Edit);
                     edit.Padding=new(3);AutomationProperties.SetName(edit,"編集");edit.ToolTip="編集";Put(row,edit,8);
