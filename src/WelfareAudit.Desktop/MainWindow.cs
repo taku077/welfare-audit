@@ -113,7 +113,18 @@ public sealed class MainWindow : Window
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
     private Button DetailJump(string id,Action action)
     {
-        var b=Btn("﹀",id,action);
+        var b=Btn("",id,action);
+        // Match the approved reference: a compact black chevron, not a
+        // full-width font glyph. Geometry preserves its proportions.
+        b.Content=new System.Windows.Shapes.Path
+        {
+            Data=Geometry.Parse("M 1,1 L 7,7 L 13,1"),
+            Stroke=Brushes.Black,StrokeThickness=1.6,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
+            StrokeLineJoin=PenLineJoin.Round,Stretch=Stretch.None,
+            Width=14,Height=9,HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center
+        };
         AutomationProperties.SetName(b,"詳細を表示");
         b.ToolTip="詳細を表示";
         ToolTipService.SetInitialShowDelay(b,0);
