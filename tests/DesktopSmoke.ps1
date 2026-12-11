@@ -267,7 +267,40 @@ try{
   Click 'monthNext'
   Assert-Text 'sMin' '110,000 円'
   Stop-App
-  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile and screenshots'
+  # Import through the actual executable, then open the separate candidate.
+  $legacy=Join-Path $env:RUNNER_TEMP ('welfare-old-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory $legacy | Out-Null
+  $candidate=Join-Path $env:RUNNER_TEMP ('welfare-imported-'+[Guid]::NewGuid())
+  $raw=New-Object byte[] (32+(12+65)*160)
+  function Write-Cell([int]$offset,[string]$value){
+    $bytes=[System.Text.Encoding]::Unicode.GetBytes($value)
+    [Array]::Copy($bytes,0,$raw,$offset,$bytes.Length)
+  }
+  Write-Cell 0 'WAV17'
+  Write-Cell 16 'WAS02'
+  $oldSettings=@('架空市','5','6','1','45','','','','','30000','5','0')
+  for($i=0;$i -lt $oldSettings.Length;$i++){Write-Cell (32+$i*160) $oldSettings[$i]}
+  Write-Cell (32+(12+1)*160) '40000'
+  Write-Cell (32+(12+2)*160) '2000'
+  Write-Cell (32+(12+17)*160) '0'
+  Write-Cell (32+(12+31)*160) '95610'
+  $oldPath=Join-Path $legacy 'v02-2026-12.dat'
+  [IO.File]::WriteAllBytes($oldPath,$raw)
+  $before=(Get-FileHash $oldPath -Algorithm SHA256).Hash
+  $import=Start-Process $Exe -ArgumentList @('--import-legacy',('"{0}"' -f $legacy),'--data-dir',('"{0}"' -f $candidate)) -PassThru
+  if(!$import.WaitForExit(15000)){Stop-Process -Id $import.Id -Force;throw 'Import did not exit'}
+  if($import.ExitCode -ne 0){throw "Import exited $($import.ExitCode)"}
+  if((Get-FileHash $oldPath -Algorithm SHA256).Hash -ne $before){throw 'Original modified'}
+  if((Get-FileHash (Join-Path $candidate 'LegacyOriginals/v02-2026-12.dat') -Algorithm SHA256).Hash -ne $before){throw 'Archive differs'}
+  $data=$candidate
+  Start-App '2026-12'
+  Assert-Text 'sMin' '104,210 円'
+  Assert-Text 'sEstimate' '20,400 円'
+  Assert-Text 'sTotal' '95,700 円'
+  Assert-Field 'notice' '95610'
+  Capture 'legacy-import-candidate'
+  Stop-App
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import and screenshots'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
