@@ -1,6 +1,16 @@
 param([Parameter(Mandatory=$true)][string]$Exe)
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DesktopPlacement {
+ [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+$null=[DesktopPlacement]::SetProcessDPIAware()
 $Exe=(Resolve-Path $Exe).Path
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
@@ -11,7 +21,16 @@ function Start-App {
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
   for($i=0;$i -lt 60;$i++){
     $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
-    if($script:w){return}
+    if($script:w){
+      $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+      $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+      $width=[Math]::Min(1240,$area.Width-16)
+      $height=[Math]::Min(850,$area.Height-16)
+      if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
+      $null=[DesktopPlacement]::SetForegroundWindow($handle)
+      Start-Sleep -Milliseconds 400
+      return
+    }
     if($script:p.HasExited){throw 'Application exited during startup'}
     Start-Sleep -Milliseconds 500
   }
@@ -47,6 +66,8 @@ function Assert-Text([string]$id,[string]$value){
 function Capture([string]$name){
   Start-Sleep -Milliseconds 400
   $r=$script:w.Current.BoundingRectangle
+  $screen=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  if($r.Left -lt $screen.Left -or $r.Top -lt $screen.Top -or $r.Right -gt $screen.Right -or $r.Bottom -gt $screen.Bottom){throw "Window outside capture display: $r / $screen"}
   $bmp=New-Object Drawing.Bitmap([int]$r.Width,[int]$r.Height)
   $g=[Drawing.Graphics]::FromImage($bmp)
   try{
@@ -90,9 +111,13 @@ try{
   Assert-Text 'sPost' '112,400 円'
   Assert-Text 'sTotal' '124,700 円'
   Assert-Text 'totalDiff' '0 円（一致）'
+  Click 'nav1'
   Capture 'monthly'
   Click 'jumpForecast'
   Capture 'forecast'
+  Click 'nav1'
+  Click 'jumpActual'
+  Capture 'settlement'
   Click 'nav0'
   Click 'reportTab0'
   Set-Field 'fGross' '27000'
@@ -103,6 +128,7 @@ try{
   Set-Field 'aDate' '2032/03/06'
   (Find 'fDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
   (Find 'aDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Click 'reportTab0'
   Capture 'checklist'
   Click 'reportTab1'
   Capture 'estimate-list'
