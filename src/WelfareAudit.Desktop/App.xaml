@@ -22,7 +22,8 @@
    <Setter Property="BorderBrush" Value="Transparent"/>
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="ComboBox">
-     <Grid Background="Transparent" SnapsToDevicePixels="True">
+     <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" SnapsToDevicePixels="True">
+     <Grid Background="Transparent">
       <ToggleButton Focusable="False" ClickMode="Press" Background="Transparent" BorderThickness="0"
        IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
        <ToggleButton.Template>
@@ -44,6 +45,7 @@
        </Border>
       </Popup>
      </Grid>
+     </Border>
      <ControlTemplate.Triggers>
       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
      </ControlTemplate.Triggers>
