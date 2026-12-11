@@ -19,6 +19,17 @@ public static class LegacyReader
     }
     public static LegacyMonth Decode(ReadOnlySpan<byte> bytes)
     {
+        if(bytes.Length>=16 && Cell(bytes[..16])=="WLT01")
+        {
+            if(bytes.Length!=16+11*40*2)throw new InvalidDataException("Unexpected WLT01 record length");
+            var oldFields=new string[CurrentFields];
+            Array.Fill(oldFields,string.Empty);
+            string[] map={"MIN","FR","OTHER","TERM","EXTRA","FD","PREV","AR","AD","ADJ","GP"};
+            for(int i=0;i<map.Length;i++)
+                oldFields[Array.IndexOf(FieldNames,map[i])]=Cell(bytes.Slice(16+i*80,80));
+            // WLT01 has no embedded settings. Never fabricate historical settings.
+            return new("WLT01",Array.Empty<string>(),oldFields);
+        }
         if (bytes.Length < 32) throw new InvalidDataException("Record too short");
         string magic = Cell(bytes[..16]);
         int count = magic switch { "WAV17"=>65,"WAV16"=>59,"WAV09"=>53,"WAV05"=>46,"WAV02"=>38,

@@ -4,4 +4,8 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/WelfareAudit.Core/WelfareAudit.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/WelfareAudit.Desktop/Store.cs" Link="Store.cs" />
+    <Compile Include="../../src/WelfareAudit.Desktop/LegacyImport.cs" Link="LegacyImport.cs" />
+  </ItemGroup>
 </Project>

@@ -8,6 +8,38 @@ public static class DesktopPlacement {
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hDlg, int id);
+ public delegate bool EnumProc(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc proc, IntPtr l);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int size);
+ public static IntPtr FindButton(IntPtr parent,int id) {
+   IntPtr result=IntPtr.Zero;
+   EnumChildWindows(parent,(h,l)=>{
+     var cls=new System.Text.StringBuilder(128); GetClassName(h,cls,cls.Capacity);
+     if(GetDlgCtrlID(h)==id && cls.ToString().Equals("Button",StringComparison.OrdinalIgnoreCase) && IsWindowVisible(h) && IsWindowEnabled(h)){result=h;return false;}
+     return true;
+   },IntPtr.Zero);
+   return result;
+ }
+ public static string DescribeChildren(IntPtr parent) {
+   var output=new System.Text.StringBuilder();
+   EnumChildWindows(parent,(h,l)=>{
+     if(IsWindowVisible(h)){
+       var cls=new System.Text.StringBuilder(128);var label=new System.Text.StringBuilder(256);
+       GetClassName(h,cls,cls.Capacity);GetWindowText(h,label,label.Capacity);
+       output.AppendLine("id="+GetDlgCtrlID(h)+" class="+cls+" text="+label);
+     }
+     return true;
+   },IntPtr.Zero);
+   return output.ToString();
+ }
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 }
 '@
 $null=[DesktopPlacement]::SetProcessDPIAware()
@@ -16,8 +48,10 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
 New-Item -ItemType Directory -Force artifacts | Out-Null
 $script:p=$null; $script:w=$null
-function Start-App {
-  $script:p=Start-Process $Exe -ArgumentList @('--data-dir',('"{0}"' -f $data),'--month','2032-03') -PassThru
+function Start-App([string]$Month='2032-03',[string]$Preference='') {
+  $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
+  if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
+  $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
   for($i=0;$i -lt 60;$i++){
     $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
@@ -48,6 +82,63 @@ function Find([string]$id){
 function Click([string]$id){
   (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 300
+}
+function Wait-Dialog([string]$name){
+  $c=[System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$script:p.Id),
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))
+  for($i=0;$i -lt 40;$i++){
+    $d=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
+    if(!$d){$d=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)}
+    if($d){return $d}
+    Start-Sleep -Milliseconds 200
+  }
+  $foreground=[DesktopPlacement]::GetForegroundWindow()
+  if($foreground -ne [IntPtr]::Zero){Write-Host ([DesktopPlacement]::DescribeChildren($foreground))}
+  throw "Dialog not found: $name"
+}
+function Focus-Dialog($dialog){
+  $handle=[IntPtr]$dialog.Current.NativeWindowHandle
+  $null=[DesktopPlacement]::SetForegroundWindow($handle)
+  Start-Sleep -Milliseconds 300
+  if([DesktopPlacement]::GetForegroundWindow() -ne $handle){throw "Dialog not in foreground: $($dialog.Current.Name)"}
+}
+function Dialog-Button($dialog,[string]$id){
+  Focus-Dialog $dialog
+  $handle=[IntPtr]$dialog.Current.NativeWindowHandle
+  # Use the native child HWND rather than a duplicate or absent UIA ID.
+  for($i=0;$i -lt 20;$i++){
+    $child=[DesktopPlacement]::FindButton($handle,[int]$id)
+    if($child -ne [IntPtr]::Zero -and [DesktopPlacement]::IsWindowVisible($child) -and [DesktopPlacement]::IsWindowEnabled($child)){
+      $button=[System.Windows.Automation.AutomationElement]::FromHandle($child)
+      $r=$button.Current.BoundingRectangle
+      if(!$r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0){
+        Write-Host "Native dialog button: $($button.Current.Name) id=$id"
+        $null=[DesktopPlacement]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+        [DesktopPlacement]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+        [DesktopPlacement]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        return
+      }
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  Write-Host ([DesktopPlacement]::DescribeChildren($handle))
+  throw "Native dialog button unavailable: $id"
+}
+function Choose-NativeFolder([string]$title,[string]$path){
+  $dialog=Wait-Dialog $title
+  Focus-Dialog $dialog
+  # Navigate to the requested folder using the address bar, then explicitly
+  # press the native Select Folder button. Enter alone only navigates.
+  [System.Windows.Forms.SendKeys]::SendWait('%d')
+  [System.Windows.Forms.Clipboard]::SetText($path)
+  [System.Windows.Forms.SendKeys]::SendWait('^v')
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Start-Sleep -Milliseconds 800
+  $dialog=Wait-Dialog $title
+  Write-Host "Folder navigation completed; confirming native selection"
+  Dialog-Button $dialog '1'
 }
 function Set-Field([string]$id,[string]$value){
   $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -87,6 +178,53 @@ function Stop-App {
   }
 }
 try{
+  # Isolated synthetic visual fixture matching the confirmed reference's sample rows.
+  # No user data is used; the ordinary calculation regression fixture remains separate.
+  $regularData=$data
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-forecast-reference-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory $data | Out-Null
+  $fixture=@{Schema=1;Settings=@{worker='サンプル担当者'};Months=@{};History=@()}
+  foreach($row in @(
+    @('2026-09','2026/09/09','50000'),
+    @('2026-10','2026/10/01','40000'),
+    @('2026-11','2026/11/09','40000'),
+    @('2026-12','2026/12/08','45000')
+  )){
+    $fixture.Months[$row[0]]=@{fDate=$row[1];fGross=$row[2];fDone='1';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  }
+  $fixture.Months['2027-01']=@{fPlan='2027/01/10';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  foreach($key in @('2026-09','2026-10','2026-11','2026-12','2027-01')){
+    $record=$fixture.Months[$key]
+    $record.aTrips='1';$record.aTransit='1940';$record.aWorker='サンプル担当者'
+    if($record.fDone -eq '1'){
+      $record.aDone='1';$record.aDate=$record.fDate;$record.aGross=$record.fGross;$record.aInsurance='206'
+    }else{$record.aPlan=$record.fPlan}
+  }
+  [IO.File]::WriteAllText((Join-Path $data 'preview-state.json'),($fixture|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
+  Start-App '2026-12'
+  Click 'reportTab1'
+  $null=Find 'forecastYearFilter'
+  $null=Find 'forecastStatusFilter'
+  $monthCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'monthPrev')
+  $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
+  if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Confirmed forecast reference must not show month navigation'}
+  Capture 'forecast-reference'
+  Click 'editf2026-12'
+  Capture 'forecast-reference-menu'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 300
+  Click 'reportTab2'
+  $null=Find 'actualYearFilter'
+  $null=Find 'actualStatusFilter'
+  $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
+  if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Salary report must share confirmed report navigation design'}
+  Capture 'salary-reference'
+  Click 'edita2026-12'
+  Capture 'salary-reference-menu'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 300
+  Stop-App
+  $data=$regularData
   Start-App
   Click 'nav3'
   Set-Field 'first' '45000'
@@ -95,6 +233,14 @@ try{
   Set-Field 'special' '1000'
   Set-Field 'city' '架空市'
   Capture 'settings'
+  foreach($id in @('changeStorage','openStorage','importStorage','restoreStorage','restoreLegacyMonth')){
+    $el=Find $id
+    if(!$el.Current.IsEnabled){throw "Storage action disabled: $id"}
+    $null=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+  }
+  $scroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if($scroll.Current.VerticallyScrollable){$scroll.SetScrollPercent(-1,100)}
+  Capture 'storage-settings'
   Click 'nav1'
   Set-Field 'oMin' '121000'
   Set-Field 'ofGross' '24000'
@@ -103,23 +249,79 @@ try{
   Set-Field 'sfGross' '24000'
   Set-Field 'sfTransit' '1300'
   Set-Field 'sfBasic' '16000'
+  Set-Field 'saGross' '25900'
+  Set-Field 'saTransit' '1300'
+  Set-Field 'saBasic' '16000'
+  Set-Field 'sPrevMin' '121000'
+  Set-Field 'sPrevEstimate' '6700'
   Set-Field 'sAdjOverride' '-1900'
   Set-Field 'oAdj' '-1900'
+  Set-Field 'oOther' '0'
+  Set-Field 'sOther' '0'
+  Set-Field 'oPostRecorded' '112400'
+  Set-Field 'oExtra' '0'
+  Set-Field 'sExtra' '0'
   Set-Field 'oTerm' '12300'
   Set-Field 'sTerm' '12300'
   Set-Field 'notice' '124700'
+  # Verify circled-number labels against the official document structure.
+  foreach($entry in @(
+    @('notice','役所側：⑧ 支給額（総支給額）'),
+    @('ofGross','役所側：① 常用収入見込額'),
+    @('ofTransit','役所側：② 交通費控除'),
+    @('ofBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('ofInsurance','役所側：④ 雇用保険'),
+    @('ofRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oaGross','役所側：① 常用収入'),
+    @('oaTransit','役所側：② 交通費控除'),
+    @('oaBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('oaInsurance','役所側：④ 雇用保険'),
+    @('oaRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oPrevMin','役所側：⑥ 最低生活費（前月）'),
+    @('oPrevBefore','役所側：⑧ 変更前支給額（左記載）'),
+    @('oAdjDetail','役所側：⑨ 精算額（記載／手動変更）')
+  )){Assert-Text $entry[0] $entry[1]}
+  # Forecast employment insurance must be included; empty remains zero.
+  Set-Field 'ofInsurance' '100'
+  Set-Field 'sfInsurance' '100'
+  Assert-Text 'oEstimate' '6,600 円'
+  Assert-Text 'sEstimate' '6,600 円'
+  Assert-Text 'sTotal' '124,800 円'
+  Set-Field 'ofInsurance' '0'
+  Set-Field 'sfInsurance' '0'
+  Set-Field 'saInsurance' '100'
+  Assert-Text 'actualAmount' '実績収入認定額  8,500 円'
+  Set-Field 'saInsurance' '0'
   Assert-Text 'sPost' '112,400 円'
   Assert-Text 'sTotal' '124,700 円'
   Assert-Text 'totalDiff' '0 円（一致）'
   Click 'nav1'
+  Assert-Text 'overallVerdict' '一致'
+  Assert-Text 'overallDiff' '差額：0 円'
+  Assert-Text 'sSettlement' '-1,900 円'
+  Assert-Text 'actualAmount' '実績収入認定額  8,600 円'
+  foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','oComputed','sComputed','settlementFormula','overallVerdict')){
+    $el=Find $id
+    if($el.Current.IsOffscreen){throw "Required overview element not visible: $id"}
+    $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
+    if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
+  }
   Capture 'monthly'
+  Set-Field 'notice' '125700'
+  Assert-Text 'overallVerdict' '不一致'
+  Capture 'monthly-mismatch'
+  Set-Field 'notice' ''
+  Assert-Text 'overallVerdict' '判定保留'
+  Capture 'monthly-pending'
+  Set-Field 'notice' '124700'
+  Assert-Text 'overallVerdict' '一致'
   Click 'jumpForecast'
   Capture 'forecast'
   Click 'nav1'
   Click 'jumpActual'
   Capture 'settlement'
   Click 'nav0'
-  Click 'reportTab0'
+  Click 'nav0'
   Set-Field 'fGross' '27000'
   Set-Field 'fTransit' '1500'
   Set-Field 'fDate' '2032/03/08'
@@ -128,27 +330,187 @@ try{
   Set-Field 'aDate' '2032/03/06'
   (Find 'fDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
   (Find 'aDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-  Click 'reportTab0'
+  Click 'nav0'
   Capture 'checklist'
   Click 'reportTab1'
   Capture 'estimate-list'
   Click 'reportTab2'
   Capture 'actual-list'
+  Click 'nav0'
   Click 'save'
   if(!(Test-Path (Join-Path $data 'preview-state.json'))){throw 'No saved data'}
   Stop-App
   Start-App
   Assert-Field 'notice' '124700'
   Assert-Field 'sfGross' '24000'
+  Assert-Field 'sfInsurance' '0'
+  Assert-Field 'ofInsurance' '0'
   Assert-Text 'sTotal' '124,700 円'
   Click 'nav0'
-  Click 'reportTab0'
+  Click 'nav0'
   Assert-Field 'fGross' '27000'
   Assert-Field 'aGross' '26000'
   Click 'nav2'
   Capture 'history'
   Stop-App
-  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence and screenshots'
+  # Separate chronological fixture for effective-month settings tests.
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-rate-'+[Guid]::NewGuid())
+  Start-App '2026-12'
+  Click 'nav3'
+  Set-Field 'first' '45000'
+  Set-Field 'second' '33000'
+  Set-Field 'special' '1000'
+  Set-Field 'count' '1'
+  Set-Field 'age' '45'
+  Set-Field 'rent' '30000'
+  (Find 'verifiedProfile').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Click 'nav1'
+  Set-Field 'sfGross' '0'
+  Set-Field 'sAdjOverride' '0'
+  Assert-Text 'sMin' '104,210 円'
+  Assert-Text 'sAid' '期末 11,890 円 ＋ 調整 0 円'
+  Assert-Text 'sTotal' '116,100 円'
+  Capture 'verified-rates'
+  Set-Field 'sTerm' '10000'
+  Assert-Text 'sTotal' '114,210 円'
+  Set-Field 'sTerm' ''
+  Assert-Text 'sTotal' '116,100 円'
+  Click 'yearNext'
+  Assert-Text 'sMin' '未確定'
+  Click 'yearPrev'
+  Assert-Text 'sMin' '104,210 円'
+  Click 'nav3'
+  (Find 'verifiedProfile').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Assert-Field 'first' '45000'
+  Assert-Field 'second' '33000'
+  Click 'nav1'
+  Assert-Text 'sMin' '109,000 円'
+  Click 'monthNext'
+  Click 'nav3'
+  Set-Field 'rent' '31000'
+  Click 'nav1'
+  Set-Field 'sfGross' '0'
+  Set-Field 'sAdjOverride' '0'
+  Assert-Text 'sMin' '110,000 円'
+  Set-Field 'saGross' '20000'
+  Set-Field 'saBasic' '15600'
+  Set-Field 'saTransit' '0'
+  Assert-Text 'sNew' '104,600 円'
+  Click 'monthPrev'
+  Assert-Text 'sMin' '109,000 円'
+  Click 'nav3'
+  Assert-Field 'rent' '30000'
+  Set-Field 'rent' '29000'
+  Click 'nav1'
+  Assert-Text 'sMin' '108,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
+  Assert-Text 'sNew' '103,600 円'
+  Stop-App
+  Start-App '2026-12'
+  Assert-Text 'sMin' '108,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
+  Stop-App
+  # Import through the actual executable, then open the separate candidate.
+  $legacy=Join-Path $env:RUNNER_TEMP ('welfare-old-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory $legacy | Out-Null
+  $candidate=Join-Path $env:RUNNER_TEMP ('welfare-imported-'+[Guid]::NewGuid())
+  $raw=New-Object byte[] (32+(12+65)*160)
+  function Write-Cell([int]$offset,[string]$value){
+    $bytes=[System.Text.Encoding]::Unicode.GetBytes($value)
+    [Array]::Copy($bytes,0,$raw,$offset,$bytes.Length)
+  }
+  Write-Cell 0 'WAV17'
+  Write-Cell 16 'WAS02'
+  $oldSettings=@('架空市','5','6','1','45','','','','','30000','5','0')
+  for($i=0;$i -lt $oldSettings.Length;$i++){Write-Cell (32+$i*160) $oldSettings[$i]}
+  Write-Cell (32+(12+1)*160) '40000'
+  Write-Cell (32+(12+2)*160) '2000'
+  Write-Cell (32+(12+17)*160) '0'
+  Write-Cell (32+(12+31)*160) '95610'
+  $oldPath=Join-Path $legacy 'v02-2026-12.dat'
+  [IO.File]::WriteAllBytes($oldPath,$raw)
+  $historyText="--- v0.20.0 2026/12/01 01:02:03 UTC ---`r`n架空の旧計算履歴"
+  [IO.File]::WriteAllText((Join-Path $legacy 'history-2026-12.txt'),$historyText,[System.Text.Encoding]::Unicode)
+  $before=(Get-FileHash $oldPath -Algorithm SHA256).Hash
+  $import=Start-Process $Exe -ArgumentList @('--import-legacy',('"{0}"' -f $legacy),'--data-dir',('"{0}"' -f $candidate)) -PassThru
+  if(!$import.WaitForExit(15000)){Stop-Process -Id $import.Id -Force;throw 'Import did not exit'}
+  if($import.ExitCode -ne 0){throw "Import exited $($import.ExitCode)"}
+  if((Get-FileHash $oldPath -Algorithm SHA256).Hash -ne $before){throw 'Original modified'}
+  if((Get-FileHash (Join-Path $candidate 'LegacyOriginals/v02-2026-12.dat') -Algorithm SHA256).Hash -ne $before){throw 'Archive differs'}
+  $data=$candidate
+  Start-App '2026-12'
+  Assert-Text 'sMin' '104,210 円'
+  Assert-Text 'sEstimate' '20,400 円'
+  Assert-Text 'sTotal' '95,700 円'
+  Assert-Field 'notice' '95610'
+  Capture 'legacy-import-candidate'
+  Click 'nav2'
+  $null=Find 'openLegacyHistory'
+  $cond=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'旧版 2026-12-01 01:02:03 UTC')
+  if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond)){throw 'Migrated history not displayed'}
+  Capture 'legacy-history'
+  Click 'nav1'
+  Set-Field 'notice' '95611'
+  Click 'save'
+  Stop-App
+  $restore=Join-Path $env:RUNNER_TEMP ('welfare-restored-'+[Guid]::NewGuid())
+  $live=Join-Path $candidate 'preview-state.json'
+  $liveHash=(Get-FileHash $live -Algorithm SHA256).Hash
+  $backupHash=(Get-FileHash ($live+'.bak') -Algorithm SHA256).Hash
+  $recovery=Start-Process $Exe -ArgumentList @('--restore-backup',('"{0}"' -f $candidate),'--data-dir',('"{0}"' -f $restore)) -PassThru
+  if(!$recovery.WaitForExit(15000)){Stop-Process -Id $recovery.Id -Force;throw 'Recovery did not exit'}
+  if($recovery.ExitCode -ne 0){throw "Recovery exited $($recovery.ExitCode)"}
+  if((Get-FileHash $live -Algorithm SHA256).Hash -ne $liveHash){throw 'Live state modified'}
+  if((Get-FileHash (Join-Path $restore 'preview-state.json') -Algorithm SHA256).Hash -ne $backupHash){throw 'Restored state differs'}
+  $data=$restore
+  Start-App '2026-12'
+  Assert-Field 'notice' '95610'
+  Assert-Text 'sTotal' '95,700 円'
+  Stop-App
+  # Actual settings-page interaction and persistence after restart, not CLI import.
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-gui-'+[Guid]::NewGuid())
+  $parent=Join-Path $env:RUNNER_TEMP ('welfare-gui-target-'+[Guid]::NewGuid())
+  $pref=Join-Path $env:RUNNER_TEMP ('welfare-gui-pref-'+[Guid]::NewGuid()+'.txt')
+  New-Item -ItemType Directory $parent | Out-Null
+  Start-App '2032-03' $pref
+  Set-Field 'notice' '34567'
+  Click 'save'
+  $sourceHash=(Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash
+  Click 'nav3'
+  Write-Host 'Testing storage cancellation'
+  Click 'changeStorage'
+  $cancel=Wait-Dialog '新しい保存フォルダーを作成する場所を選択'
+  Focus-Dialog $cancel
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 700
+  if(!$script:w.Current.IsEnabled){throw 'Cancellation did not close the dialog'}
+  if(Test-Path $pref){throw 'Cancelled folder choice changed preference'}
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Cancelled choice changed saved data'}
+  Write-Host 'Testing storage confirmation'
+  Click 'changeStorage'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
+  Write-Host 'Folder selected; testing confirmation dialog'
+  $confirm=Wait-Dialog '保存先の確認'
+  Dialog-Button $confirm '6'
+  for($i=0;$i -lt 40 -and !(Test-Path $pref);$i++){Start-Sleep -Milliseconds 250}
+  if(!(Test-Path $pref)){throw 'GUI did not persist storage preference'}
+  $chosen=[IO.File]::ReadAllText($pref)
+  if((Split-Path -Parent $chosen) -ne $parent){throw "Wrong selected folder: $chosen"}
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'GUI changed original state'}
+  Click 'nav1'
+  Assert-Field 'notice' '34567'
+  Set-Field 'notice' '45678'
+  Click 'save'
+  Stop-App
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '45678'
+  Stop-App
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Restart changed original state'}
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import, backup recovery and GUI folder switching'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
