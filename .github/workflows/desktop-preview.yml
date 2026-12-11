@@ -1,0 +1,44 @@
+name: Desktop preview
+on:
+  push:
+    paths:
+      - 'src/WelfareAudit.Desktop/**'
+      - 'tests/DesktopSmoke.ps1'
+      - '.github/workflows/desktop-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build desktop preview
+        shell: pwsh
+        run: |
+          dotnet publish src/WelfareAudit.Desktop/WelfareAudit.Desktop.csproj -c Release -r win-x64 --self-contained true -o out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Real desktop UI smoke test
+        shell: powershell
+        run: |
+          & ./tests/DesktopSmoke.ps1 -Exe ./out/WelfareAudit.Desktop.exe
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-screenshots
+          path: artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload tested preview executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-preview-not-for-production
+          path: out/
+          retention-days: 14
