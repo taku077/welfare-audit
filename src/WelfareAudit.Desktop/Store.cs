@@ -77,6 +77,66 @@ public sealed class Store
             State.Settings[field]=value;
         }
     }
+    // Recovery is deliberately separate from the live data directory. The backup
+    // and the present state remain unchanged, even if validation fails.
+    public static void RestoreBackupCandidate(string source,string destination)
+    {
+        source=Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+        destination=Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        static bool Below(string a,string b)=>a.Equals(b,StringComparison.OrdinalIgnoreCase)||
+            a.StartsWith(b+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+        if(Below(destination,source)||Below(source,destination)||Directory.Exists(destination)||File.Exists(destination))
+            throw new IOException("復元先には別の新規フォルダーを指定してください。");
+        static void CheckLink(string p)
+        {
+            if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException("リンクされた保存先は復元できません。");
+        }
+        CheckLink(source);
+        string backup=Path.Combine(source,"preview-state.json.bak");
+        CheckLink(backup);
+        var parent=Path.GetDirectoryName(destination)??throw new IOException("復元先が無効です。");
+        Directory.CreateDirectory(parent);
+        var temp=Path.Combine(parent,".welfare-restore-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            void Copy(string from,string to)
+            {
+                CheckLink(from);Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(from,to,false);
+            }
+            void CopyTree(string from,string to)
+            {
+                CheckLink(from);Directory.CreateDirectory(to);
+                foreach(var file in Directory.EnumerateFiles(from))Copy(file,Path.Combine(to,Path.GetFileName(file)));
+                foreach(var dir in Directory.EnumerateDirectories(from))CopyTree(dir,Path.Combine(to,Path.GetFileName(dir)));
+            }
+            Copy(backup,Path.Combine(temp,"preview-state.json"));
+            var candidate=new Store(temp);
+            if(candidate.State.Months.Values.Any(v=>v is null||v.Values.Any(x=>x is null))||
+               candidate.State.RateSnapshots.Values.Any(v=>v is null||v.Values.Any(x=>x is null))||
+               candidate.State.Settings.Values.Any(x=>x is null)||
+               candidate.State.History.Any(x=>x is null||x.Month is null||x.Timestamp is null||x.Description is null))
+                throw new InvalidDataException("復元データに不正な項目があります。");
+            // Preserve any migrated source evidence and the recovery inputs, byte-for-byte.
+            var legacy=Path.Combine(source,"LegacyOriginals");
+            if(Directory.Exists(legacy))CopyTree(legacy,Path.Combine(temp,"LegacyOriginals"));
+            var report=Path.Combine(source,"migration-report.json");
+            if(File.Exists(report))Copy(report,Path.Combine(temp,"migration-report.json"));
+            var recovery=Path.Combine(temp,"RecoveryOriginals");
+            Copy(Path.Combine(temp,"preview-state.json"),Path.Combine(recovery,"restored-backup.json"));
+            var current=Path.Combine(source,"preview-state.json");
+            if(File.Exists(current))Copy(current,Path.Combine(recovery,"previous-current.json"));
+            File.WriteAllText(Path.Combine(temp,"recovery-note.txt"),
+                "直前の保存バックアップから作成した別フォルダーです。元の保存先は変更していません。復元時点より後の変更は反映されません。旧版原本と復元前のデータを保全しています。");
+            Directory.Move(temp,destination);
+        }
+        catch
+        {
+            if(Directory.Exists(temp))Directory.Delete(temp,true);
+            throw;
+        }
+    }
     public void Save()
     {
         Directory.CreateDirectory(Folder);
