@@ -137,6 +137,49 @@ public sealed class Store
             throw;
         }
     }
+    // Copy only the application's own files into a new folder. Never merge or
+    // overwrite a folder selected by the user, and never remove the original.
+    public void CopyToNewFolder(string destination)
+    {
+        var source=Path.TrimEndingDirectorySeparator(Folder);
+        destination=Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        static bool Below(string a,string b)=>a.Equals(b,StringComparison.OrdinalIgnoreCase)||
+            a.StartsWith(b+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+        if(Below(destination,source)||Below(source,destination)||Directory.Exists(destination)||File.Exists(destination))
+            throw new IOException("別の新規フォルダーを指定してください。");
+        static void CheckLink(string path)
+        {
+            if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("リンクされたフォルダーはコピーできません。");
+        }
+        string parent=Path.GetDirectoryName(destination)??throw new IOException("保存先が無効です。");
+        Directory.CreateDirectory(parent);
+        var temp=Path.Combine(parent,".welfare-copy-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            // For a brand-new unsaved store, write the current state only to the candidate.
+            if(Directory.Exists(source))CheckLink(source);
+            void Copy(string from,string to)
+            {
+                CheckLink(from);Directory.CreateDirectory(Path.GetDirectoryName(to)!);File.Copy(from,to,false);
+            }
+            void Tree(string from,string to)
+            {
+                CheckLink(from);Directory.CreateDirectory(to);
+                foreach(var f in Directory.EnumerateFiles(from))Copy(f,Path.Combine(to,Path.GetFileName(f)));
+                foreach(var d in Directory.EnumerateDirectories(from))Tree(d,Path.Combine(to,Path.GetFileName(d)));
+            }
+            if(File.Exists(PathName))Copy(PathName,Path.Combine(temp,"preview-state.json"));
+            else File.WriteAllText(Path.Combine(temp,"preview-state.json"),JsonSerializer.Serialize(State,options));
+            foreach(var name in new[]{"preview-state.json.bak","migration-report.json","recovery-note.txt"})
+                if(File.Exists(Path.Combine(source,name)))Copy(Path.Combine(source,name),Path.Combine(temp,name));
+            foreach(var name in new[]{"LegacyOriginals","RecoveryOriginals"})
+                if(Directory.Exists(Path.Combine(source,name)))Tree(Path.Combine(source,name),Path.Combine(temp,name));
+            _=new Store(temp);
+            Directory.Move(temp,destination);
+        }
+        catch{if(Directory.Exists(temp))Directory.Delete(temp,true);throw;}
+    }
     public void Save()
     {
         Directory.CreateDirectory(Folder);
