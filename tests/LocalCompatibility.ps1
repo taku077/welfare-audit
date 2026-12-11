@@ -124,7 +124,7 @@ function Stop-App {
   $stage='distribution integrity'
   $dir=Split-Path -Parent $Exe
   $manifest=Get-Content (Join-Path $dir 'distribution-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-  if(@($manifest.files).Count -lt 2){throw 'Missing file manifest entries'}
+  if(@($manifest.files).Count -ne 1 -or $manifest.files[0].path -ne 'WelfareAudit.Desktop.exe'){throw 'Expected exactly one standalone executable in the manifest'}
   $reportData.commit=$manifest.commit
   $reportData.sdk=$manifest.sdk
   $reportData.runtime=$manifest.runtime
