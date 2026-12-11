@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+artifacts/
+*.dat
+*.zip
+*.user
+*.suo
+private/
+local-data/
