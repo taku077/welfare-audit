@@ -286,6 +286,8 @@ try{
   Write-Cell (32+(12+31)*160) '95610'
   $oldPath=Join-Path $legacy 'v02-2026-12.dat'
   [IO.File]::WriteAllBytes($oldPath,$raw)
+  $historyText="--- v0.20.0 2026/12/01 01:02:03 UTC ---`r`n架空の旧計算履歴"
+  [IO.File]::WriteAllText((Join-Path $legacy 'history-2026-12.txt'),$historyText,[System.Text.Encoding]::Unicode)
   $before=(Get-FileHash $oldPath -Algorithm SHA256).Hash
   $import=Start-Process $Exe -ArgumentList @('--import-legacy',('"{0}"' -f $legacy),'--data-dir',('"{0}"' -f $candidate)) -PassThru
   if(!$import.WaitForExit(15000)){Stop-Process -Id $import.Id -Force;throw 'Import did not exit'}
@@ -299,6 +301,28 @@ try{
   Assert-Text 'sTotal' '95,700 円'
   Assert-Field 'notice' '95610'
   Capture 'legacy-import-candidate'
+  Click 'nav2'
+  $null=Find 'openLegacyHistory'
+  $cond=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'旧版 2026-12-01 01:02:03 UTC')
+  if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond)){throw 'Migrated history not displayed'}
+  Capture 'legacy-history'
+  Click 'nav1'
+  Set-Field 'notice' '95611'
+  Click 'save'
+  Stop-App
+  $restore=Join-Path $env:RUNNER_TEMP ('welfare-restored-'+[Guid]::NewGuid())
+  $live=Join-Path $candidate 'preview-state.json'
+  $liveHash=(Get-FileHash $live -Algorithm SHA256).Hash
+  $backupHash=(Get-FileHash ($live+'.bak') -Algorithm SHA256).Hash
+  $recovery=Start-Process $Exe -ArgumentList @('--restore-backup',('"{0}"' -f $candidate),'--data-dir',('"{0}"' -f $restore)) -PassThru
+  if(!$recovery.WaitForExit(15000)){Stop-Process -Id $recovery.Id -Force;throw 'Recovery did not exit'}
+  if($recovery.ExitCode -ne 0){throw "Recovery exited $($recovery.ExitCode)"}
+  if((Get-FileHash $live -Algorithm SHA256).Hash -ne $liveHash){throw 'Live state modified'}
+  if((Get-FileHash (Join-Path $restore 'preview-state.json') -Algorithm SHA256).Hash -ne $backupHash){throw 'Restored state differs'}
+  $data=$restore
+  Start-App '2026-12'
+  Assert-Field 'notice' '95610'
+  Assert-Text 'sTotal' '95,700 円'
   Stop-App
   Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import and screenshots'
 }finally{
