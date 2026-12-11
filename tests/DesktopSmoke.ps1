@@ -510,7 +510,86 @@ try{
   Assert-Field 'notice' '45678'
   Stop-App
   if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Restart changed original state'}
-  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import, backup recovery and GUI folder switching'
+  # Exercise all remaining storage actions through the real settings controls.
+  # The previously generated legacy and candidate records are synthetic.
+  $data=$candidate
+  $pref=Join-Path $env:RUNNER_TEMP ('welfare-recovery-pref-'+[Guid]::NewGuid()+'.txt')
+  $parent=Join-Path $env:RUNNER_TEMP ('welfare-recovery-target-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory $parent | Out-Null
+  Start-App '2026-12' $pref
+  Assert-Field 'notice' '95611'
+  Click 'nav3'
+  Write-Host 'Testing GUI backup restore'
+  Click 'restoreStorage'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Start-Sleep -Milliseconds 600
+  $guiRestore=[IO.File]::ReadAllText($pref)
+  if((Split-Path -Parent $guiRestore) -ne $parent){throw 'Unexpected GUI restore destination'}
+  if((Get-FileHash (Join-Path $guiRestore 'preview-state.json') -Algorithm SHA256).Hash -ne $backupHash){throw 'GUI backup restore differs from original backup'}
+  Click 'nav1'
+  Assert-Field 'notice' '95610'
+  Stop-App
+  Start-App '2026-12' $pref
+  Assert-Field 'notice' '95610'
+  Click 'nav3'
+  Write-Host 'Testing GUI open existing data'
+  Click 'openStorage'
+  Choose-NativeFolder '新版の保存フォルダーを選択' $candidate
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Start-Sleep -Milliseconds 600
+  if([IO.File]::ReadAllText($pref) -ne $candidate){throw 'Existing folder preference differs'}
+  Click 'nav1'
+  Assert-Field 'notice' '95611'
+  Click 'nav3'
+  Write-Host 'Testing GUI legacy monthly restore cancellation'
+  Click 'restoreLegacyMonth'
+  $dialog=Wait-Dialog '2026年12月分の旧版バックアップを選択'
+  Focus-Dialog $dialog
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 600
+  if(!$script:w.Current.IsEnabled -or [IO.File]::ReadAllText($pref) -ne $candidate){throw 'Legacy month restore cancellation failed'}
+  Write-Host 'Testing GUI legacy monthly restore'
+  Click 'restoreLegacyMonth'
+  $dialog=Wait-Dialog '2026年12月分の旧版バックアップを選択'
+  Focus-Dialog $dialog
+  [System.Windows.Forms.SendKeys]::SendWait('%n')
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  [System.Windows.Forms.Clipboard]::SetText($oldPath)
+  [System.Windows.Forms.SendKeys]::SendWait('^v')
+  Start-Sleep -Milliseconds 300
+  Dialog-Button $dialog '1'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Start-Sleep -Milliseconds 600
+  $guiMonth=[IO.File]::ReadAllText($pref)
+  if($guiMonth -eq $candidate -or $guiMonth -eq $guiRestore){throw 'Monthly recovery overwrote previous destination'}
+  $recoveryFiles=@(Get-ChildItem (Join-Path $guiMonth 'RecoveryOriginals') -Recurse -File -Filter 'v02-2026-12.dat')
+  if($recoveryFiles.Count -ne 1 -or (Get-FileHash $recoveryFiles[0].FullName -Algorithm SHA256).Hash -ne $before){throw 'Missing or changed monthly recovery original'}
+  Click 'nav1'
+  Assert-Field 'notice' '95610'
+  Assert-Text 'sTotal' '95,700 円'
+  Stop-App
+  Start-App '2026-12' $pref
+  Assert-Field 'notice' '95610'
+  Click 'nav3'
+  Write-Host 'Testing GUI legacy import'
+  Click 'importStorage'
+  Choose-NativeFolder '旧版の保存フォルダーを選択' $legacy
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Dialog-Button (Wait-Dialog '取り込み完了') '1'
+  $guiImport=[IO.File]::ReadAllText($pref)
+  if(!(Test-Path (Join-Path $guiImport 'migration-report.json'))){throw 'GUI import report missing'}
+  if((Get-FileHash (Join-Path $guiImport 'LegacyOriginals/v02-2026-12.dat') -Algorithm SHA256).Hash -ne $before){throw 'GUI imported original changed'}
+  Click 'nav1'
+  Assert-Field 'notice' '95610'
+  Assert-Text 'sTotal' '95,700 円'
+  Stop-App
+  if((Get-FileHash $live -Algorithm SHA256).Hash -ne $liveHash){throw 'GUI recovery changed live original'}
+  if((Get-FileHash ($live+'.bak') -Algorithm SHA256).Hash -ne $backupHash){throw 'GUI recovery changed original backup'}
+  if((Get-FileHash $oldPath -Algorithm SHA256).Hash -ne $before){throw 'GUI recovery changed original legacy record'}
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import, backup recovery, GUI folder switching, open, import and legacy monthly recovery'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
