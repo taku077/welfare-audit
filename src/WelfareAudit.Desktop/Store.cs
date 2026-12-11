@@ -48,8 +48,17 @@ public sealed class Store
     public void PreserveRecordedRates()
     {
         foreach(var pair in State.Months)
-            if(AuditKeys.Any(k=>pair.Value.TryGetValue(k,out var v)&&!string.IsNullOrWhiteSpace(v)))
-                PreserveRateInputs(pair.Key);
+        {
+            bool Has(string k)=>pair.Value.TryGetValue(k,out var v)&&!string.IsNullOrWhiteSpace(v);
+            if(!AuditKeys.Any(Has))continue;
+            PreserveRateInputs(pair.Key);
+            // The previous month's minimum is a separate calculation condition.
+            // Freeze its defaults when actual-income reconciliation depends on them.
+            if(!Has("sPrevMin")&&(Has("saGross")||Has("saRecognized"))&&
+                DateOnly.TryParseExact(pair.Key+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var d)&&
+                d>new DateOnly(1,1,1))
+                PreserveRateInputs(d.AddMonths(-1).ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
     public void SetRateInput(string month,string field,string value)
     {
