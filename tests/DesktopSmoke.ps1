@@ -118,6 +118,34 @@ try{
   Set-Field 'oTerm' '12300'
   Set-Field 'sTerm' '12300'
   Set-Field 'notice' '124700'
+  # Verify circled-number labels against the official document structure.
+  foreach($entry in @(
+    @('notice','役所側：⑧ 支給額（総支給額）'),
+    @('ofGross','役所側：① 常用収入見込額'),
+    @('ofTransit','役所側：② 交通費控除'),
+    @('ofBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('ofInsurance','役所側：④ 雇用保険'),
+    @('ofRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oaGross','役所側：① 常用収入'),
+    @('oaTransit','役所側：② 交通費控除'),
+    @('oaBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('oaInsurance','役所側：④ 雇用保険'),
+    @('oaRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oPrevMin','役所側：⑥ 最低生活費（前月）'),
+    @('oPrevBefore','役所側：⑧ 変更前支給額（左記載）'),
+    @('oAdjDetail','役所側：⑨ 精算額（記載／手動変更）')
+  )){Assert-Text $entry[0] $entry[1]}
+  # Forecast employment insurance must be included; empty remains zero.
+  Set-Field 'ofInsurance' '100'
+  Set-Field 'sfInsurance' '100'
+  Assert-Text 'oEstimate' '6,600 円'
+  Assert-Text 'sEstimate' '6,600 円'
+  Assert-Text 'sTotal' '124,800 円'
+  Set-Field 'ofInsurance' '0'
+  Set-Field 'sfInsurance' '0'
+  Set-Field 'saInsurance' '100'
+  Assert-Text 'actualAmount' '実績収入認定額  8,500 円'
+  Set-Field 'saInsurance' '0'
   Assert-Text 'sPost' '112,400 円'
   Assert-Text 'sTotal' '124,700 円'
   Assert-Text 'totalDiff' '0 円（一致）'
@@ -168,6 +196,8 @@ try{
   Start-App
   Assert-Field 'notice' '124700'
   Assert-Field 'sfGross' '24000'
+  Assert-Field 'sfInsurance' '0'
+  Assert-Field 'ofInsurance' '0'
   Assert-Text 'sTotal' '124,700 円'
   Click 'nav0'
   Click 'nav0'
