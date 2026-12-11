@@ -117,9 +117,14 @@ function Stop-App {
   }
 }
 
+  $osKey=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+  $reportData.windowsBuild=[string]$osKey.CurrentBuildNumber+'.'+[string]$osKey.UBR
+  $reportData.windowsVersion=[string]$osKey.DisplayVersion
+  $reportData.edition=[string]$osKey.EditionID
   $stage='distribution integrity'
   $dir=Split-Path -Parent $Exe
   $manifest=Get-Content (Join-Path $dir 'distribution-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(@($manifest.files).Count -lt 2){throw 'Missing file manifest entries'}
   $reportData.commit=$manifest.commit
   $reportData.sdk=$manifest.sdk
   $reportData.runtime=$manifest.runtime
@@ -134,6 +139,8 @@ function Stop-App {
   Start-App
   $null=Find 'notice';$null=Find 'overallVerdict'
   Checkpoint 'startup'
+  $reportData.windowWidth=$script:w.Current.BoundingRectangle.Width
+  $reportData.windowHeight=$script:w.Current.BoundingRectangle.Height
   Click 'nav3'
   Set-Field 'first' '45000'
   Set-Field 'second' '33000'
@@ -223,9 +230,11 @@ function Stop-App {
   Set-Field 'notice' '124700'
   Assert-Text 'overallVerdict' '一致'
   Click 'jumpForecast'
+  if((Find 'ofGross').Current.IsOffscreen){throw 'Forecast details not visible'}
   Checkpoint 'forecast'
   Click 'nav1'
   Click 'jumpActual'
+  if((Find 'oaGross').Current.IsOffscreen){throw 'Settlement details not visible'}
   Checkpoint 'settlement'
   Click 'nav0'
   Click 'nav0'
@@ -238,6 +247,7 @@ function Stop-App {
   (Find 'fDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
   (Find 'aDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
   Click 'nav0'
+  Assert-Field 'fGross' '27000';Assert-Field 'aGross' '26000'
   Checkpoint 'checklist'
   Click 'reportTab1'
   $null=Find 'forecastYearFilter';$null=Find 'forecastStatusFilter';$null=Find 'editf2032-03'
@@ -259,6 +269,7 @@ function Stop-App {
   Click 'nav0'
   Assert-Field 'fGross' '27000'
   Assert-Field 'aGross' '26000'
+  Checkpoint 'save-restart'
   Click 'nav2'
   $saved=Get-Content (Join-Path $data 'preview-state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   if(@($saved.History).Count -lt 1){throw 'No saved calculation history'}
@@ -267,6 +278,8 @@ function Stop-App {
   if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)){throw 'Saved history not displayed'}
   Checkpoint 'history'
   Stop-App
+  if($script:p.ExitCode -ne 0){throw 'Application exit code was not zero'}
+  Checkpoint 'clean exit'
 
   $reportData.result='PASS'
 }catch{
