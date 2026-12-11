@@ -35,8 +35,8 @@
         </ControlTemplate>
        </ToggleButton.Template>
       </ToggleButton>
-      <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-       ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" IsHitTestVisible="False"
+      <TextBlock Text="{Binding SelectionBoxItem, RelativeSource={RelativeSource TemplatedParent}}"
+       FontSize="{TemplateBinding FontSize}" Foreground="{TemplateBinding Foreground}" TextWrapping="NoWrap" IsHitTestVisible="False"
        Margin="8,4,22,4" VerticalAlignment="Center" HorizontalAlignment="Left"/>
       <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
        <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1"
