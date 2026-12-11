@@ -117,15 +117,15 @@ public sealed class MainWindow : Window
         button.Background=Brushes.Transparent;button.BorderThickness=new(0);
         button.Padding=new(0);button.MinHeight=34;
         button.VerticalAlignment=VerticalAlignment.Center;
-        // Fixed user-requested 13 DIP font. Fit the border to the font,
+        // Fixed user-requested 11 DIP font. Fit the border to the font,
         // never shrink the font to fit the border. Keep the existing hit target.
         var host=new Grid{Height=34,Background=Brushes.Transparent};
-        var outline=new Border{Height=26,CornerRadius=new(13),BorderBrush=line,
+        var outline=new Border{Height=22,CornerRadius=new(11),BorderBrush=line,
             BorderThickness=new(1),Background=white,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
         var label=(TextBlock)button.Content;
         button.Content=null;
-        label.FontSize=13;label.TextWrapping=TextWrapping.NoWrap;
-        label.Margin=new(12,0,12,0);label.HorizontalAlignment=HorizontalAlignment.Center;
+        label.FontSize=11;label.TextWrapping=TextWrapping.NoWrap;
+        label.Margin=new(10,0,10,0);label.HorizontalAlignment=HorizontalAlignment.Center;
         label.VerticalAlignment=VerticalAlignment.Center;label.IsHitTestVisible=false;
         host.Children.Add(outline);host.Children.Add(label);button.Content=host;
         return button;
