@@ -1,0 +1,281 @@
+param([Parameter(Mandatory=$true)][string]$Exe,[Parameter(Mandatory=$true)][string]$Report)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$reportData=[ordered]@{schema=1;test='WelfareAudit local compatibility';result='FAIL';os=[Environment]::OSVersion.Version.ToString();is64BitOS=[Environment]::Is64BitOperatingSystem;checks=@();error=$null}
+$script:p=$null;$script:appPid=$null;$data=$null;$stage='initialization'
+$watch=[Diagnostics.Stopwatch]::StartNew()
+function Checkpoint([string]$name){
+  $reportData.checks+=@([ordered]@{name=$name;result='PASS';elapsedMs=$watch.ElapsedMilliseconds})
+  Write-Host "PASS: $name"
+  $script:stage="after $name"
+}
+try {
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DesktopPlacement {
+ [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hDlg, int id);
+ public delegate bool EnumProc(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc proc, IntPtr l);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int size);
+ public static IntPtr FindButton(IntPtr parent,int id) {
+   IntPtr result=IntPtr.Zero;
+   EnumChildWindows(parent,(h,l)=>{
+     var cls=new System.Text.StringBuilder(128); GetClassName(h,cls,cls.Capacity);
+     if(GetDlgCtrlID(h)==id && cls.ToString().Equals("Button",StringComparison.OrdinalIgnoreCase) && IsWindowVisible(h) && IsWindowEnabled(h)){result=h;return false;}
+     return true;
+   },IntPtr.Zero);
+   return result;
+ }
+ public static string DescribeChildren(IntPtr parent) {
+   var output=new System.Text.StringBuilder();
+   EnumChildWindows(parent,(h,l)=>{
+     if(IsWindowVisible(h)){
+       var cls=new System.Text.StringBuilder(128);var label=new System.Text.StringBuilder(256);
+       GetClassName(h,cls,cls.Capacity);GetWindowText(h,label,label.Capacity);
+       output.AppendLine("id="+GetDlgCtrlID(h)+" class="+cls+" text="+label);
+     }
+     return true;
+   },IntPtr.Zero);
+   return output.ToString();
+ }
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+}
+'@
+$null=[DesktopPlacement]::SetProcessDPIAware()
+$Exe=(Resolve-Path $Exe).Path
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$data=Join-Path ([IO.Path]::GetTempPath()) ('welfare-local-test-'+[Guid]::NewGuid())
+$script:p=$null; $script:w=$null
+function Start-App([string]$Month='2032-03',[string]$Preference='') {
+  $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
+  if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
+  $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
+  $script:appPid=$script:p.Id
+  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
+  for($i=0;$i -lt 60;$i++){
+    $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
+    if($script:w){
+      $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+      $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+      $width=[Math]::Min(1240,$area.Width-16)
+      $height=[Math]::Min(850,$area.Height-16)
+      if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
+      $null=[DesktopPlacement]::SetForegroundWindow($handle)
+      Start-Sleep -Milliseconds 400
+      return
+    }
+    if($script:p.HasExited){throw 'Application exited during startup'}
+    Start-Sleep -Milliseconds 500
+  }
+  throw 'Window not found'
+}
+function Find([string]$id){
+  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+  for($i=0;$i -lt 20;$i++){
+    $el=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)
+    if($el){return $el}
+    Start-Sleep -Milliseconds 150
+  }
+  throw "Control not found: $id"
+}
+function Click([string]$id){
+  (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep -Milliseconds 300
+}
+
+function Set-Field([string]$id,[string]$value){
+  $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if($pattern.Current.IsReadOnly){throw "Field is read-only: $id"}
+  $pattern.SetValue($value)
+  if($pattern.Current.Value -ne $value){throw "Input did not persist: $id"}
+}
+function Assert-Field([string]$id,[string]$value){
+  $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if($pattern.Current.Value -ne $value){throw "Unexpected value: $id"}
+}
+function Assert-Text([string]$id,[string]$value){
+  $actual=(Find $id).Current.Name
+  if($actual -ne $value){throw "Unexpected text: $id expected [$value] got [$actual]"}
+}
+
+function Stop-App {
+  $script:p.Refresh()
+  if(!$script:p.HasExited){
+    if(!$script:p.CloseMainWindow()){throw 'Could not close application'}
+    if(!$script:p.WaitForExit(15000)){throw 'Application failed to close cleanly'}
+  }
+}
+
+  $stage='distribution integrity'
+  $dir=Split-Path -Parent $Exe
+  $manifest=Get-Content (Join-Path $dir 'distribution-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $reportData.commit=$manifest.commit
+  $reportData.sdk=$manifest.sdk
+  $reportData.runtime=$manifest.runtime
+  foreach($entry in $manifest.files){
+    $file=Join-Path $dir $entry.path
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing distribution file: $($entry.path)"}
+    if((Get-Item -LiteralPath $file).Length -ne $entry.bytes -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $entry.sha256){throw "Distribution integrity failure: $($entry.path)"}
+  }
+  $reportData.filesChecked=@($manifest.files).Count
+  Checkpoint 'distribution integrity'
+  $stage='startup'
+  Start-App
+  $null=Find 'notice';$null=Find 'overallVerdict'
+  Checkpoint 'startup'
+  Click 'nav3'
+  Set-Field 'first' '45000'
+  Set-Field 'second' '33000'
+  Set-Field 'rent' '42000'
+  Set-Field 'special' '1000'
+  Set-Field 'city' '架空市'
+  Checkpoint 'settings'
+  foreach($id in @('changeStorage','openStorage','importStorage','restoreStorage','restoreLegacyMonth')){
+    $el=Find $id
+    if(!$el.Current.IsEnabled){throw "Storage action disabled: $id"}
+    $null=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+  }
+
+  Checkpoint 'storage-settings'
+  Click 'nav1'
+  Set-Field 'oMin' '121000'
+  Set-Field 'ofGross' '24000'
+  Set-Field 'ofTransit' '1300'
+  Set-Field 'ofBasic' '16000'
+  Set-Field 'sfGross' '24000'
+  Set-Field 'sfTransit' '1300'
+  Set-Field 'sfBasic' '16000'
+  Set-Field 'saGross' '25900'
+  Set-Field 'saTransit' '1300'
+  Set-Field 'saBasic' '16000'
+  Set-Field 'sPrevMin' '121000'
+  Set-Field 'sPrevEstimate' '6700'
+  Set-Field 'sAdjOverride' '-1900'
+  Set-Field 'oAdj' '-1900'
+  Set-Field 'oOther' '0'
+  Set-Field 'sOther' '0'
+  Set-Field 'oPostRecorded' '112400'
+  Set-Field 'oExtra' '0'
+  Set-Field 'sExtra' '0'
+  Set-Field 'oTerm' '12300'
+  Set-Field 'sTerm' '12300'
+  Set-Field 'notice' '124700'
+  # Verify circled-number labels against the official document structure.
+  foreach($entry in @(
+    @('notice','役所側：⑧ 支給額（総支給額）'),
+    @('ofGross','役所側：① 常用収入見込額'),
+    @('ofTransit','役所側：② 交通費控除'),
+    @('ofBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('ofInsurance','役所側：④ 雇用保険'),
+    @('ofRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oaGross','役所側：① 常用収入'),
+    @('oaTransit','役所側：② 交通費控除'),
+    @('oaBasic','役所側：③ 基礎控除（右は手動変更）'),
+    @('oaInsurance','役所側：④ 雇用保険'),
+    @('oaRecognized','役所側：⑤ 収入認定額（記載／手動変更）'),
+    @('oPrevMin','役所側：⑥ 最低生活費（前月）'),
+    @('oPrevBefore','役所側：⑧ 変更前支給額（左記載）'),
+    @('oAdjDetail','役所側：⑨ 精算額（記載／手動変更）')
+  )){Assert-Text $entry[0] $entry[1]}
+  # Forecast employment insurance must be included; empty remains zero.
+  Set-Field 'ofInsurance' '100'
+  Set-Field 'sfInsurance' '100'
+  Assert-Text 'oEstimate' '6,600 円'
+  Assert-Text 'sEstimate' '6,600 円'
+  Assert-Text 'sTotal' '124,800 円'
+  Set-Field 'ofInsurance' '0'
+  Set-Field 'sfInsurance' '0'
+  Set-Field 'saInsurance' '100'
+  Assert-Text 'actualAmount' '実績収入認定額  8,500 円'
+  Set-Field 'saInsurance' '0'
+  Assert-Text 'sPost' '112,400 円'
+  Assert-Text 'sTotal' '124,700 円'
+  Assert-Text 'totalDiff' '0 円（一致）'
+  Click 'nav1'
+  Assert-Text 'overallVerdict' '一致'
+  Assert-Text 'overallDiff' '差額：0 円'
+  Assert-Text 'sSettlement' '-1,900 円'
+  Assert-Text 'actualAmount' '実績収入認定額  8,600 円'
+  foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','oComputed','sComputed','settlementFormula','overallVerdict')){
+    $el=Find $id
+    if($el.Current.IsOffscreen){throw "Required overview element not visible: $id"}
+    $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
+    if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
+  }
+  Checkpoint 'monthly'
+  Set-Field 'notice' '125700'
+  Assert-Text 'overallVerdict' '不一致'
+  Checkpoint 'monthly-mismatch'
+  Set-Field 'notice' ''
+  Assert-Text 'overallVerdict' '判定保留'
+  Checkpoint 'monthly-pending'
+  Set-Field 'notice' '124700'
+  Assert-Text 'overallVerdict' '一致'
+  Click 'jumpForecast'
+  Checkpoint 'forecast'
+  Click 'nav1'
+  Click 'jumpActual'
+  Checkpoint 'settlement'
+  Click 'nav0'
+  Click 'nav0'
+  Set-Field 'fGross' '27000'
+  Set-Field 'fTransit' '1500'
+  Set-Field 'fDate' '2032/03/08'
+  Set-Field 'fTrips' '2'
+  Set-Field 'aGross' '26000'
+  Set-Field 'aDate' '2032/03/06'
+  (Find 'fDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  (Find 'aDone').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+  Click 'nav0'
+  Checkpoint 'checklist'
+  Click 'reportTab1'
+  $null=Find 'forecastYearFilter';$null=Find 'forecastStatusFilter';$null=Find 'editf2032-03'
+  Checkpoint 'estimate-list'
+  Click 'reportTab2'
+  $null=Find 'actualYearFilter';$null=Find 'actualStatusFilter';$null=Find 'edita2032-03'
+  Checkpoint 'actual-list'
+  Click 'nav0'
+  Click 'save'
+  if(!(Test-Path (Join-Path $data 'preview-state.json'))){throw 'No saved data'}
+  Stop-App
+  Start-App
+  Assert-Field 'notice' '124700'
+  Assert-Field 'sfGross' '24000'
+  Assert-Field 'sfInsurance' '0'
+  Assert-Field 'ofInsurance' '0'
+  Assert-Text 'sTotal' '124,700 円'
+  Click 'nav0'
+  Click 'nav0'
+  Assert-Field 'fGross' '27000'
+  Assert-Field 'aGross' '26000'
+  Click 'nav2'
+  $saved=Get-Content (Join-Path $data 'preview-state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(@($saved.History).Count -lt 1){throw 'No saved calculation history'}
+  $last=$saved.History[-1].Description
+  $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,[string]$last)
+  if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)){throw 'Saved history not displayed'}
+  Checkpoint 'history'
+  Stop-App
+
+  $reportData.result='PASS'
+}catch{
+  $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
+  Write-Host "FAIL: $stage"
+}finally{
+  if($script:p -and !$script:p.HasExited){try{Stop-Process -Id $script:p.Id -Force -ErrorAction Stop}catch{}}
+  if($data -and (Test-Path -LiteralPath $data)){try{Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop}catch{}}
+  $reportData.durationMs=$watch.ElapsedMilliseconds
+  $reportData | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
+}
+if($reportData.result -ne 'PASS'){throw 'Local compatibility checks failed; see report.'}
