@@ -99,6 +99,61 @@ public static class LegacyImport
             Add(stamp,raw[h.Index..end]);
         }
     }
+    // Restore only the selected benefit record and its preceding report record.
+    // The original store and legacy backup are read-only; the candidate keeps
+    // the pre-restore JSON as its first backup and preserves the original file.
+    public static void RestoreMonthCandidate(Store source,string backupFile,string benefitMonth,string destination)
+    {
+        var root=Path.TrimEndingDirectorySeparator(source.Folder);
+        destination=Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        if(SameOrBelow(destination,root)||SameOrBelow(root,destination)||Directory.Exists(destination)||File.Exists(destination))
+            throw new IOException("復元先は別の新規フォルダーを指定してください。");
+        if(!DateOnly.TryParseExact(benefitMonth+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+            throw new InvalidDataException("復元対象月が無効です。");
+        string suffix="v02-"+benefitMonth+".dat";
+        string name=Path.GetFileName(backupFile);
+        if(!name.EndsWith(suffix,StringComparison.Ordinal))throw new InvalidDataException("表示中の支給対象月と一致する旧版バックアップを選択してください。");
+        NoLink(backupFile);
+        byte[] bytes=File.ReadAllBytes(backupFile);
+        var m=LegacyMigration.Stage(suffix,bytes);
+        Validate(m.AuditInputs,NumericAudit);Validate(m.ReportInputs,NumericReport);
+        foreach(var key in new[]{"fDone","aDone"})
+            if(m.ReportInputs[key] is not ("" or "0" or "1"))throw new InvalidDataException("Invalid report completion flag");
+        var rate=OldRates(m);
+        string parent=Path.GetDirectoryName(destination)??throw new IOException("復元先が無効です。");
+        Directory.CreateDirectory(parent);
+        string temp=Path.Combine(parent,".welfare-month-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            source.CopyToNewFolder(temp);
+            var candidate=new Store(temp);
+            candidate.PreserveRecordedRates();
+            // Newer-only manual overrides that would mask the restored legacy
+            // record are cleared in the candidate only. Notes are retained.
+            foreach(var field in new[]{"sfGross","sfTransit","sfInsurance","saGross","saTransit","saInsurance","sMinOverride","sPrevMin","sPrevOther","oPrevOther","oAdjDetail"})
+                candidate.Set(m.BenefitMonth,field,"");
+            foreach(var (field,value) in m.AuditInputs)candidate.Set(m.BenefitMonth,field,value);
+            foreach(var (field,value) in m.ReportInputs)candidate.Set(m.ReportMonth,field,value);
+            candidate.State.RateSnapshots[m.BenefitMonth]=rate.Settings;
+            candidate.Set(m.BenefitMonth,"winter",rate.Winter);
+            if(string.IsNullOrEmpty(m.AuditInputs["sTerm"]))candidate.Set(m.BenefitMonth,"sTerm",rate.Term);
+            var archive=Path.Combine(temp,"RecoveryOriginals","LegacyMonth-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(archive);
+            File.WriteAllBytes(Path.Combine(archive,name),bytes);
+            var priorBackup=Path.Combine(temp,"preview-state.json.bak");
+            if(File.Exists(priorBackup))File.Copy(priorBackup,Path.Combine(archive,"previous-backup.json"),false);
+            File.WriteAllText(Path.Combine(archive,"month-recovery.json"),JsonSerializer.Serialize(new{
+                m.BenefitMonth,m.ReportMonth,m.Version,m.Sha256,m.UnmappedFields,
+                Note="旧版の入力を復元した候補。旧版の基準を再現し、現行法令適合は別途確認。前月報告と後続月の自動参照結果にも影響する場合があります。"
+            },Json),new UTF8Encoding(false));
+            candidate.State.History.Add(new(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture),m.BenefitMonth,
+                "旧版月別バックアップから復元候補を作成。対象月 "+m.BenefitMonth+"／報告月 "+m.ReportMonth+"。元データ・旧版原本・履歴は保持。"));
+            candidate.Save();
+            Directory.Move(temp,destination);
+        }
+        catch{if(Directory.Exists(temp))Directory.Delete(temp,true);throw;}
+    }
+
     public static ImportResult CreateCandidate(string source,string destination)
     {
         source=Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
