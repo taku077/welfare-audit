@@ -148,17 +148,18 @@ public sealed class MainWindow : Window
     {
         var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,compact?0:1,0,compact?0:1);Put(row,T(label,14),0);
         var a=new StackPanel{Margin=new(10,0,6,0)};var b=new StackPanel{Margin=new(10,0,0,0)};
-        void Add(StackPanel panel,string field,string? result)
+        void Add(StackPanel panel,string field,string? result,string side)
         {
             if(result!=null){Out(panel,result);if(compact)((TextBlock)panel.Children[panel.Children.Count-1]).Margin=new(0,1,0,1);}
             else
             {
                 var input=Input(field,M(field),v=>store.Set(Key(month),field,v));
+                AutomationProperties.SetName(input,side+"："+label);input.ToolTip=side+"："+label;
                 if(compact){input.MinHeight=23;input.Height=25;input.Padding=new(6,0,6,0);input.Margin=new(0,1,0,1);}
                 panel.Children.Add(input);
             }
         }
-        Add(a,left,leftResult);Add(b,right,rightResult);
+        Add(a,left,leftResult,"役所側");Add(b,right,rightResult,"自分側");
         if(note!=null&&!compact)b.Children.Add(T(note,11,false,muted));
         if(note!=null&&compact)AutomationProperties.SetHelpText(b,note);
         Put(row,a,1);Put(row,b,2);parent.Children.Add(row);
@@ -181,9 +182,10 @@ public sealed class MainWindow : Window
             var amounts=GridCols(1,1);
             for(int j=0;j<2;j++){
                 var p=new StackPanel{Margin=new(6,1,8,0)};
-                p.Children.Add(T(j==0?"精算後支給額":"総支給額",13,true));
+                p.Children.Add(T(j==0?"⑥ 精算後支給額":"⑧ 支給額（総支給額）",13,true));
                 if(group==0&&j==1){
                     var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v));
+                    AutomationProperties.SetName(input,"役所側：⑧ 支給額（総支給額）");input.ToolTip="役所の計算書の⑧支給額を入力";
                     input.FontSize=23;input.FontWeight=FontWeights.Bold;input.MinHeight=30;input.Padding=new(4,1,4,1);p.Children.Add(input);
                 }else {Out(p,group==0?"oPost":j==0?"sPost":"sTotal",25,true,TextAlignment.Left);((TextBlock)p.Children[p.Children.Count-1]).Margin=new(0,1,0,1);}
                 Put(amounts,p,j);
@@ -204,13 +206,13 @@ public sealed class MainWindow : Window
         Columns(baseCard);
         CompareRow(baseCard,"① 最低生活費","oMin","",rightResult:"sMin",compact:true);
         CompareRow(baseCard,"② 前月精算額","oAdj","",rightResult:"sAdj",note:"詳細区画で変更可",compact:true);
-        CompareRow(baseCard,"③ 見込み収入認定額","","",leftResult:"oEstimate",rightResult:"sEstimate",compact:true);
+        CompareRow(baseCard,"③ 収入認定額（見込み）","","",leftResult:"oEstimate",rightResult:"sEstimate",compact:true);
         CompareRow(baseCard,"④ その他収入","oOther","sOther",compact:true);
         CompareRow(baseCard,"⑤ 当月支給額（精算前）","","",leftResult:"oBefore",rightResult:"sBefore",compact:true);
         CompareRow(baseCard,"⑥ 精算後支給額","oPostRecorded","",rightResult:"sAfter",compact:true);
         CompareRow(baseCard,"⑦ 期末一時扶助","oTerm","sTerm",compact:true);
         CompareRow(baseCard,"調整一時支払","oExtra","sExtra",compact:true);
-        CompareRow(baseCard,"⑧ 総支給額","","",leftResult:"oComputed",rightResult:"sComputed",compact:true);
+        CompareRow(baseCard,"⑧ 支給額（総支給額）","","",leftResult:"oComputed",rightResult:"sComputed",compact:true);
         Out(baseCard,"oNoticeCheck",12,false,TextAlignment.Left);outputs["oNoticeCheck"].Margin=new(0,2,0,2);
         Put(body,baseCard,0);
         var right=new StackPanel{Margin=new(10,0,0,0)};
@@ -243,30 +245,32 @@ public sealed class MainWindow : Window
         diff.Children.Add(aid);
         var f=Card("当月の見込み収入認定額の詳細");forecastSection=f;
         f.Children.Add(T($"{YM(months.ForecastWork)}勤務分（{Pay(months.ForecastPay)}）／{YM(months.Report)}報告 → {YM(month)}支給",13,false,muted));Columns(f);
-        CompareRow(f,"常用収入見込額","ofGross","sfGross",note:"空欄なら報告から自動参照");
-        CompareRow(f,"交通費控除","ofTransit","sfTransit",note:"空欄なら報告から自動参照");
-        CompareRow(f,"基礎控除（右は手動変更）","ofBasic","sfBasic");
-        CompareRow(f,"基礎控除（自動結果）","","",leftResult:"ofBasicShown",rightResult:"sfBasicShown");
-        CompareRow(f,"収入認定額（記載／手動変更）","ofRecognized","sfRecognized");
-        CompareRow(f,"収入認定額（再計算）","","",leftResult:"ofRec",rightResult:"sfRec");
+        CompareRow(f,"① 常用収入見込額","ofGross","sfGross",note:"空欄なら報告から自動参照");
+        CompareRow(f,"② 交通費控除","ofTransit","sfTransit",note:"空欄なら報告から自動参照");
+        CompareRow(f,"③ 基礎控除（右は手動変更）","ofBasic","sfBasic");
+        CompareRow(f,"③ 基礎控除（自動結果）","","",leftResult:"ofBasicShown",rightResult:"sfBasicShown");
+        CompareRow(f,"④ 雇用保険","ofInsurance","sfInsurance",note:"空欄は0円");
+        CompareRow(f,"⑤ 収入認定額（記載／手動変更）","ofRecognized","sfRecognized");
+        CompareRow(f,"⑤ 収入認定額（再計算）","","",leftResult:"ofRec",rightResult:"sfRec");
         Out(f,"forecastRef",13,false,TextAlignment.Left);
         var a=Card("前月分の実績収入認定額・精算");actualSection=a;
         a.Children.Add(T($"{YM(months.ActualWork)}勤務分（{Pay(months.ActualPay)}）／{YM(months.Report)}明細報告 → {YM(month)}精算",13,false,muted));Columns(a);
-        CompareRow(a,"常用収入（実績）","oaGross","saGross",note:"空欄なら報告から自動参照");
-        CompareRow(a,"交通費控除","oaTransit","saTransit",note:"空欄なら報告から自動参照");
-        CompareRow(a,"雇用保険料等","oaInsurance","saInsurance");
-        CompareRow(a,"その他必要経費","oaExpense","saExpense");
-        CompareRow(a,"基礎控除（右は手動変更）","oaBasic","saBasic");
-        CompareRow(a,"基礎控除（自動結果）","","",leftResult:"oaBasicShown",rightResult:"saBasicShown");
-        CompareRow(a,"実績収入認定額（記載／手動変更）","oaRecognized","saRecognized");
-        CompareRow(a,"実績収入認定額（再計算）","","",leftResult:"oaRec",rightResult:"saRec");
-        CompareRow(a,"前月の最低生活費","oPrevMin","sPrevMin",note:"右空欄なら前月設定");
-        CompareRow(a,"前月のその他収入","oPrevOther","sPrevOther");
-        CompareRow(a,"前月の見込み収入認定額","oPrevEstimate","sPrevEstimate",note:"右空欄なら前月検算から参照");
+        CompareRow(a,"① 常用収入","oaGross","saGross",note:"空欄なら報告から自動参照");
+        CompareRow(a,"② 交通費控除","oaTransit","saTransit",note:"空欄なら報告から自動参照");
+        CompareRow(a,"③ 基礎控除（右は手動変更）","oaBasic","saBasic");
+        CompareRow(a,"③ 基礎控除（自動結果）","","",leftResult:"oaBasicShown",rightResult:"saBasicShown");
+        CompareRow(a,"④ 雇用保険","oaInsurance","saInsurance");
+        CompareRow(a,"⑤ 収入認定額（記載／手動変更）","oaRecognized","saRecognized");
+        CompareRow(a,"⑤ 収入認定額（再計算）","","",leftResult:"oaRec",rightResult:"saRec");
+        CompareRow(a,"⑥ 最低生活費（前月）","oPrevMin","sPrevMin",note:"右空欄なら前月設定");
         CompareRow(a,"⑦ 変更後支給額","","",leftResult:"oNew",rightResult:"sNew");
         CompareRow(a,"⑧ 変更前支給額（左記載）","oPrevBefore","",rightResult:"sOld");
         CompareRow(a,"⑨ 精算額（再計算）","","",leftResult:"oSettlement",rightResult:"sSettlement");
-        CompareRow(a,"自己精算の手動変更（任意）","oAdjDetail","sAdjOverride",note:"役所左は記載精算額の予備欄");
+        CompareRow(a,"⑨ 精算額（記載／手動変更）","oAdjDetail","sAdjOverride",note:"役所側は②前月精算額の予備欄（②の入力を優先）");
+        a.Children.Add(T("補助入力（役所の計算書に番号のない項目）",14,true));
+        CompareRow(a,"その他必要経費","oaExpense","saExpense");
+        CompareRow(a,"前月のその他収入","oPrevOther","sPrevOther");
+        CompareRow(a,"前月の見込み収入認定額","oPrevEstimate","sPrevEstimate",note:"右空欄なら前月検算から参照");
         Out(a,"settlementNote",13,false,TextAlignment.Left);
         var c=Card("最低生活費の計算根拠（試作）");
         c.Children.Add(T("制度基準表は未移植。設定の入力値を使用し、年度別の法令適合は未確認です。",13,false,muted));
@@ -292,7 +296,7 @@ public sealed class MainWindow : Window
         long? basic=V(prefix+"Basic",d);long? recog=useOverride?V(prefix+"Recognized",d):null;
         if(official&&basic is null)return new(null,recog);
         return Audit.Recognize(new(gross,transit,basic,
-            actual?(official?V(prefix+"Insurance",d):Fallback(prefix+"Insurance","aInsurance",d)):null,
+            actual?(official?V(prefix+"Insurance",d):Fallback(prefix+"Insurance","aInsurance",d)):V(prefix+"Insurance",d),
             actual?V(prefix+"Expense",d):null,recog),actual);
     }
     private string Calculate()
@@ -338,7 +342,8 @@ public sealed class MainWindow : Window
             var transit=Fallback(prefix+"Transit",actual?"aTransit":"fTransit",month);
             if(V(prefix+"Recognized") is long manual)return "手動入力："+Money(manual);
             if(gross is null||r.Basic is null||r.Amount is null)return "計算式：未確定";
-            var parts=actual?$" − {(Fallback(prefix+"Insurance","aInsurance",month)??0):N0} − {(V(prefix+"Expense")??0):N0}":"";
+            var insurance=actual?Fallback(prefix+"Insurance","aInsurance",month):V(prefix+"Insurance");
+            var parts=$" − {(insurance??0):N0}"+(actual&&(V(prefix+"Expense")??0)!=0?$" − {V(prefix+"Expense"):N0}":"");
             return $"計算式  {gross:N0} − {(transit??0):N0} − {r.Basic:N0}"+parts+" ＝ "+Money(r.Amount);
         }
         Show("forecastFormula",Formula("sf",false,sf));
