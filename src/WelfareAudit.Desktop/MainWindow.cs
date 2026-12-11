@@ -40,7 +40,7 @@ public sealed class MainWindow : Window
     private static string Money(long? n)=>n is long v?$"{v:N0} 円":"未確定";
     private static string Difference(long? n)=>n is long v?(v==0?"0 円（一致）":$"{v:+#,0;-#,0;0} 円（不一致）"):"判定保留";
     private string M(string field,DateOnly? d=null)=>store.Get(Key(d??month),field);
-    private string S(string field)=>store.Setting(field);
+    private string S(string field,DateOnly? d=null)=>store.SettingForMonth(Key(d??month),field);
     public MainWindow(string[] args)
     {
         string? Arg(string name){int i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:null;}
@@ -173,7 +173,7 @@ public sealed class MainWindow : Window
     private void MonthField(Panel p,string label,string field,bool num=true,DateOnly? d=null)
     {var date=d??month;Field(p,label,field,M(field,date),v=>store.Set(Key(date),field,v),num);}
     private void SettingField(Panel p,string label,string field,bool num=true)
-    {Field(p,label,field,S(field),v=>store.State.Settings[field]=v,num);}
+    {Field(p,label,field,S(field),v=>store.SetRateInput(Key(month),field,v),num);}
     private void CompareRow(Panel parent,string label,string left,string right,string? leftResult=null,string? rightResult=null,string? note=null,bool compact=false)
     {
         var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,compact?0:1,0,compact?0:1);Put(row,T(label,14),0);
@@ -312,15 +312,15 @@ public sealed class MainWindow : Window
     private long? V(string field,DateOnly? d=null,bool signed=false)=>N(M(field,d),signed);
     private long? Fallback(string field,string reportField,DateOnly d)=>V(field,d)??V(reportField,d.AddMonths(-1));
     private bool VerifiedProfileEnabled=>S("verifiedProfile")=="1";
-    private Audit.VerifiedMinimum? Profile(DateOnly d)=>VerifiedProfileEnabled?Audit.SingleAdultGrade31VI(d,N(S("count")),N(S("age")),N(S("rent"))):null;
+    private Audit.VerifiedMinimum? Profile(DateOnly d)=>S("verifiedProfile",d)=="1"?Audit.SingleAdultGrade31VI(d,N(S("count",d)),N(S("age",d)),N(S("rent",d))):null;
     private long? SelfTerm(DateOnly d)=>V("sTerm",d)??Profile(d)?.Term;
     private long? Minimum(DateOnly d)
     {
         if(V("sMinOverride",d) is long manual)return manual;
-        if(VerifiedProfileEnabled)return Profile(d)?.Minimum;
-        var a=N(S("first"));var b=N(S("second"));var r=N(S("rent"));
+        if(S("verifiedProfile",d)=="1")return Profile(d)?.Minimum;
+        var a=N(S("first",d));var b=N(S("second",d));var r=N(S("rent",d));
         if(a is null||b is null||r is null)return null;
-        return a+b+r+(N(S("special"))??0)+(V("winter",d)??0);
+        return a+b+r+(N(S("special",d))??0)+(V("winter",d)??0);
     }
     private Audit.Recognition Recognition(string prefix,bool actual,DateOnly d,bool official,bool useOverride)
     {
@@ -502,8 +502,8 @@ public sealed class MainWindow : Window
         var b=Card("基準額");
         var rateMode=new CheckBox{Content="確認済み基準を使用（令和8年10月・単身20～64歳・3級地-1・冬季Ⅵ区）",IsChecked=VerifiedProfileEnabled,Margin=new(0,4,0,8)};
         AutomationProperties.SetAutomationId(rateMode,"verifiedProfile");
-        rateMode.Checked+=(_,_)=>{if(!building){store.State.Settings["verifiedProfile"]="1";Changed();}};
-        rateMode.Unchecked+=(_,_)=>{if(!building){store.State.Settings["verifiedProfile"]="0";Changed();}};
+        rateMode.Checked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","1");Changed();}};
+        rateMode.Unchecked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","0");Changed();}};
         b.Children.Add(rateMode);
         b.Children.Add(T("対象期間：2026年10月～2027年9月。通常の居宅単身世帯のみ。個別の加算・日割・例外は別途確認。住宅扶助は設定の実認定額を使用します。",13,false,muted));
         b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
@@ -516,6 +516,7 @@ public sealed class MainWindow : Window
         if(!dirty)return true;
         try
         {
+            store.PreserveRecordedRates();
             string description;try{description=Calculate();}catch(FormatException){description="入力値の確認が必要（未確定）";}catch(OverflowException){description="金額範囲の確認が必要（未確定）";}
             var entry=new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description);
             store.State.History.Add(entry);
