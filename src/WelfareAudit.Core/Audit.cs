@@ -35,6 +35,21 @@ public static class Audit
         if (gross < 19000) return 15200;
         return checked(15600 + (gross-19000)/4000*400);
     }
+    // Verified limited profile: ordinary single-person home household, age 20–64,
+    // grade 3-1, winter district VI. Not a nationwide or historical rate engine.
+    // MHLW October 2026 calculation guide: https://www.mhlw.go.jp/content/001152601.pdf
+    // Public assistance standards, Schedule 1: https://www.mhlw.go.jp/web/t_doc?dataId=82051000&dataType=0
+    // October 2026 special measure is for one year: https://www.mhlw.go.jp/stf/newpage_76324.html
+    public sealed record VerifiedMinimum(long First,long Second,long Special,long Transitional,long Winter,long Rent,long Term)
+    {
+        public long Minimum => checked(First+Second+Special+Transitional+Winter+Rent);
+    }
+    public static VerifiedMinimum? SingleAdultGrade31VI(DateOnly month,long? count,long? age,long? rent)
+    {
+        if(month<new DateOnly(2026,10,1)||month>=new DateOnly(2027,10,1)||count!=1||age is null||age<20||age>64||rent is null||rent<0)
+            return null;
+        return new(41290,27790,2500,0,month.Month is >=11 or <=3?2630:0,rent.Value,month.Month==12?11890:0);
+    }
     public sealed record Income(long? Gross,long? Transit = null,long? BasicOverride = null,
         long? Insurance = null,long? OtherExpense = null,long? RecognitionOverride = null);
     public sealed record Recognition(long? Basic,long? Amount);
