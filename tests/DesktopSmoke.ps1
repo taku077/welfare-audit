@@ -206,8 +206,13 @@ try{
   Click 'nav2'
   Capture 'history'
   Stop-App
+  # Separate chronological fixture for effective-month settings tests.
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-rate-'+[Guid]::NewGuid())
   Start-App '2026-12'
   Click 'nav3'
+  Set-Field 'first' '45000'
+  Set-Field 'second' '33000'
+  Set-Field 'special' '1000'
   Set-Field 'count' '1'
   Set-Field 'age' '45'
   Set-Field 'rent' '30000'
@@ -233,6 +238,29 @@ try{
   Assert-Field 'second' '33000'
   Click 'nav1'
   Assert-Text 'sMin' '109,000 円'
+  Click 'monthNext'
+  Click 'nav3'
+  Set-Field 'rent' '31000'
+  Click 'nav1'
+  Set-Field 'sfGross' '0'
+  Set-Field 'sAdjOverride' '0'
+  Assert-Text 'sMin' '110,000 円'
+  Click 'monthPrev'
+  Assert-Text 'sMin' '109,000 円'
+  Click 'nav3'
+  Assert-Field 'rent' '30000'
+  Set-Field 'rent' '29000'
+  Click 'nav1'
+  Assert-Text 'sMin' '108,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
+  Stop-App
+  Start-App '2026-12'
+  Assert-Text 'sMin' '108,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
+  Click 'monthNext'
+  Assert-Text 'sMin' '110,000 円'
   Stop-App
   Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile and screenshots'
 }finally{
