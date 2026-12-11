@@ -2,6 +2,7 @@ name: Desktop preview
 on:
   push:
     paths:
+      - 'global.json'
       - 'src/WelfareAudit.Desktop/**'
       - 'tests/DesktopSmoke.ps1'
       - '.github/workflows/desktop-preview.yml'
@@ -25,6 +26,9 @@ jobs:
       - name: Build desktop preview
         shell: pwsh
         run: |
+          $sdk=dotnet --version
+          Write-Host "Selected SDK: $sdk"
+          if ($sdk -notmatch '^10\.0\.') { throw "Unexpected SDK: $sdk" }
           dotnet publish src/WelfareAudit.Desktop/WelfareAudit.Desktop.csproj -c Release -r win-x64 --self-contained true -o out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Real desktop UI smoke test
