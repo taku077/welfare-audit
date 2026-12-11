@@ -11,6 +11,38 @@ Eq<long?>(-724,Audit.ParseYen("−724",true));
 Reject(()=>Audit.ParseYen("-1")); Reject(()=>Audit.ParseYen("12,34")); Reject(()=>Audit.ParseYen("1.2"));
 Eq(15199L,Audit.BasicDeductionLegacy(15199)); Eq(15200L,Audit.BasicDeductionLegacy(15200));
 Eq(15600L,Audit.BasicDeductionLegacy(19000)); Eq(16000L,Audit.BasicDeductionLegacy(23000));
+// MHLW vice-minister notice, section 8(3)(4), Appendix "Basic deduction table (monthly)".
+// https://www.mhlw.go.jp/web/t_doc?dataId=00ta8431&dataType=1
+// First earner only: check each published interval independently at both endpoints.
+var firstEarnerTable=new (long Lo,long Hi,long Deduction)[]{
+    (15200,18999,15200),(19000,22999,15600),(23000,26999,16000),
+    (27000,30999,16400),(31000,34999,16800),(35000,38999,17200),
+    (39000,42999,17600),(43000,46999,18000),(47000,50999,18400),
+    (51000,54999,18800),(55000,58999,19200),(59000,62999,19600),
+    (63000,66999,20000),(67000,70999,20400),(71000,74999,20800),
+    (75000,78999,21200),(79000,82999,21600),(83000,86999,22000),
+    (87000,90999,22400),(91000,94999,22800),(95000,98999,23200),
+    (99000,102999,23600),(103000,106999,24000),(107000,110999,24400),
+    (111000,114999,24800),(115000,118999,25200),(119000,122999,25600),
+    (123000,126999,26000),(127000,130999,26400),(131000,134999,26800),
+    (135000,138999,27200),(139000,142999,27600),(143000,146999,28000),
+    (147000,150999,28400),(151000,154999,28800),(155000,158999,29200),
+    (159000,162999,29600),(163000,166999,30000),(167000,170999,30400),
+    (171000,174999,30800),(175000,178999,31200),(179000,182999,31600),
+    (183000,186999,32000),(187000,190999,32400),(191000,194999,32800),
+    (195000,198999,33200),(199000,202999,33600),(203000,206999,34000),
+    (207000,210999,34400),(211000,214999,34800),(215000,218999,35200),
+    (219000,222999,35600),(223000,226999,36000),(227000,230999,36400),
+    (231000,234999,36800),(235000,238999,37200)
+};
+foreach(var (lo,hi,deduction) in firstEarnerTable){
+    Eq(deduction,Audit.BasicDeductionLegacy(lo));
+    Eq(deduction,Audit.BasicDeductionLegacy(hi));
+}
+foreach(long income in new long[]{0,1,14999,15000,15001,15199})Eq(income,Audit.BasicDeductionLegacy(income));
+Eq<long?>(17600,Audit.Recognize(new(40500,Transit:2000),false).Basic);
+Eq<long?>(20900,Audit.Recognize(new(40500,Transit:2000),false).Amount);
+Eq<long?>(21900,Audit.Recognize(new(41700,Transit:2000,Insurance:200),true).Amount);
 Eq<long?>(null,Audit.Recognize(new(null),false).Amount);
 Eq<long?>(0,Audit.Recognize(new(0),false).Amount);
 // The municipal forecast form explicitly subtracts item ④ employment insurance; other expenses remain actual-only.
