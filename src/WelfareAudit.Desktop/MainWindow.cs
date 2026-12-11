@@ -492,9 +492,37 @@ public sealed class MainWindow : Window
     private void History()
     {
         var c=Card("");
-        foreach(var entry in store.State.History.Where(x=>x.Month==Key(month)).Reverse().Take(100))
-        {c.Children.Add(T(entry.Timestamp,12,false,muted));c.Children.Add(T(entry.Description));c.Children.Add(new Border{Height=1,Background=line,Margin=new(0,8,0,8)});}
-        if(!store.State.History.Any(x=>x.Month==Key(month)))c.Children.Add(T("この月の履歴はありません"));
+        var records=store.State.History.Where(x=>x.Month==Key(month)).Reverse().ToList();
+        var original=Path.Combine(store.Folder,"LegacyOriginals","history-"+Key(month)+".txt");
+        if(File.Exists(original))
+            c.Children.Add(Btn("旧版の履歴原本を開く","openLegacyHistory",()=>{
+                try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(original){UseShellExecute=true});}
+                catch(Exception ex){MessageBox.Show(ex.Message,"履歴を開けませんでした");}
+            }));
+        if(records.Count>100)
+        {
+            c.Children.Add(T("最新100件を表示（全 "+records.Count+" 件）",12,false,muted));
+            c.Children.Add(Btn("全件を表示","allHistory",()=>{
+                RenderHistoryRecords(c,records);
+            }));
+        }
+        RenderHistoryRecords(c,records.Take(100));
+    }
+    private void RenderHistoryRecords(StackPanel c,IEnumerable<HistoryItem> records)
+    {
+        // A fresh content panel prevents duplicate entries when showing all.
+        foreach(var old in c.Children.OfType<StackPanel>().Where(p=>Equals(p.Tag,"historyRecords")).ToList())c.Children.Remove(old);
+        var list=new StackPanel{Tag="historyRecords"};
+        foreach(var entry in records)
+        {
+            list.Children.Add(T(entry.Timestamp,12,false,muted));
+            var description=T(entry.Description);description.TextWrapping=TextWrapping.Wrap;
+            AutomationProperties.SetName(description,entry.Description);
+            list.Children.Add(description);
+            list.Children.Add(new Border{Height=1,Background=line,Margin=new(0,8,0,8)});
+        }
+        if(list.Children.Count==0)list.Children.Add(T("この月の履歴はありません"));
+        c.Children.Add(list);
     }
     private void Settings()
     {
