@@ -155,7 +155,8 @@ try
     var jan=Record("27000","31000","架空担当B");
     File.WriteAllBytes(Path.Combine(source,"v02-2026-12.dat"),dec);
     File.WriteAllBytes(Path.Combine(source,"v02-2027-01.dat"),jan);
-    var history=Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("架空の旧履歴")).ToArray();
+    string historyText="\r\n--- v0.20.0 2026/12/01 01:02:03 UTC ---\r\n架空の旧履歴・計算式 A\r\n\r\n--- v0.20.0 2026/12/02 04:05:06 UTC ---\r\n架空の旧履歴・計算式 B";
+    var history=Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(historyText)).ToArray();
     File.WriteAllBytes(Path.Combine(source,"history-2026-12.txt"),history);
     Directory.CreateDirectory(Path.Combine(source,"Backup"));
     File.WriteAllBytes(Path.Combine(source,"Backup","20261201-v02-2026-12.dat"),dec);
@@ -174,6 +175,11 @@ try
     Eq("2500",imported.SettingForMonth("2026-12","special"));Eq("30000",imported.SettingForMonth("2026-12","rent"));
     Eq("31000",imported.SettingForMonth("2027-01","rent"));
     Eq(true,result.Warnings.Any(x=>x.Contains("GFIRST")));
+    var entries=imported.State.History.Where(x=>x.Timestamp.StartsWith("旧版 ")).ToArray();
+    Eq(2,entries.Length);Eq("旧版 2026-12-01 01:02:03 UTC",entries[0].Timestamp);
+    Eq("旧版 2026-12-02 04:05:06 UTC",entries[1].Timestamp);
+    Eq("2026-12",entries[0].Month);Eq(true,entries[0].Description.Contains("計算式 A"));
+    Eq(true,entries[1].Description.EndsWith("計算式 B"));
     foreach(var item in result.Archive)
     {
         var original=File.ReadAllBytes(Path.Combine(source,item.RelativePath));
@@ -190,6 +196,28 @@ try
     Reject(()=>WelfareAudit.Desktop.LegacyImport.CreateCandidate(source,invalid));
     Eq(false,Directory.Exists(invalid));Eq(false,Directory.EnumerateDirectories(migrationRoot,".welfare-import-*").Any());
     Eq("27000",new WelfareAudit.Desktop.Store(destination).Get("2026-12","fGross"));
+    imported.Set("2026-12","notice","123456");imported.Save();
+    string livePath=Path.Combine(destination,"preview-state.json"),bakPath=livePath+".bak";
+    byte[] live=File.ReadAllBytes(livePath),bak=File.ReadAllBytes(bakPath);
+    string recovered=Path.Combine(migrationRoot,"recovered");
+    WelfareAudit.Desktop.Store.RestoreBackupCandidate(destination,recovered);
+    var restored=new WelfareAudit.Desktop.Store(recovered);
+    Eq("100000",restored.Get("2026-12","notice"));Eq("27000",restored.Get("2026-12","fGross"));
+    Eq(true,live.SequenceEqual(File.ReadAllBytes(livePath)));Eq(true,bak.SequenceEqual(File.ReadAllBytes(bakPath)));
+    Eq(true,live.SequenceEqual(File.ReadAllBytes(Path.Combine(recovered,"RecoveryOriginals","previous-current.json"))));
+    Eq(true,bak.SequenceEqual(File.ReadAllBytes(Path.Combine(recovered,"RecoveryOriginals","restored-backup.json"))));
+    Eq(true,history.SequenceEqual(File.ReadAllBytes(Path.Combine(recovered,"LegacyOriginals","history-2026-12.txt"))));
+    Eq(2,restored.State.History.Count(x=>x.Timestamp.StartsWith("旧版 ")));
+    RejectIo(()=>WelfareAudit.Desktop.Store.RestoreBackupCandidate(destination,recovered));
+    RejectIo(()=>WelfareAudit.Desktop.Store.RestoreBackupCandidate(destination,Path.Combine(destination,"nested")));
+    string badSource=Path.Combine(migrationRoot,"badbackup");Directory.CreateDirectory(badSource);
+    File.WriteAllText(Path.Combine(badSource,"preview-state.json.bak"),"{");
+    string failed=Path.Combine(migrationRoot,"failed-restore");
+    try{WelfareAudit.Desktop.Store.RestoreBackupCandidate(badSource,failed);throw new Exception("Expected JSON rejection");}
+    catch(System.Text.Json.JsonException){checks++;}
+    Eq(false,Directory.Exists(failed));
+    Eq(false,Directory.EnumerateDirectories(migrationRoot,".welfare-restore-*").Any());
+    Eq("123456",new WelfareAudit.Desktop.Store(destination).Get("2026-12","notice"));
 }
 finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
