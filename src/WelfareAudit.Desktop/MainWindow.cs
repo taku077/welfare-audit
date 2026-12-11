@@ -115,6 +115,13 @@ public sealed class MainWindow : Window
         b.MinHeight=25;b.Padding=new(8,1,8,1);b.HorizontalAlignment=HorizontalAlignment.Right;
         return b;
     }
+    private DockPanel DetailHeading(string heading,string id,Action action)
+    {
+        var row=new DockPanel();
+        var jump=DetailJump(id,action);
+        DockPanel.SetDock(jump,Dock.Right);row.Children.Add(jump);
+        row.Children.Add(T(heading,17,true));return row;
+    }
     private StackPanel Card(string heading,bool compact=false)
     {
         var s=new StackPanel();
@@ -227,17 +234,15 @@ public sealed class MainWindow : Window
         Put(body,baseCard,0);
         var right=new StackPanel{Margin=new(10,0,0,0)};
         var months=Audit.ReportMonths(month);
-        right.Children.Add(T("▤  当月の見込み収入認定額の計算",17,true));
+        right.Children.Add(DetailHeading("▤  当月の見込み収入認定額の計算","jumpForecast",()=>forecastSection?.BringIntoView()));
         right.Children.Add(T($"{YM(months.ForecastWork)}勤務分（{Pay(months.ForecastPay)}）",13));
         Out(right,"forecastFormula",15,true,TextAlignment.Left);
-        right.Children.Add(DetailJump("jumpForecast",()=>forecastSection?.BringIntoView()));
-        right.Children.Add(new Border{Height=1,Background=line,Margin=new(0,7,0,7)});
-        right.Children.Add(T("⚖  前月分の精算",17,true));
+        right.Children.Add(new Border{Height=14,Background=Brushes.Transparent});
+        right.Children.Add(DetailHeading("⚖  前月分の精算","jumpActual",()=>actualSection?.BringIntoView()));
         right.Children.Add(T($"{YM(months.ActualWork)}勤務分（{Pay(months.ActualPay)}）",13));
         Out(right,"actualAmount",16,true,TextAlignment.Left);
         Out(right,"actualFormula",14,false,TextAlignment.Left);
         Out(right,"settlementFormula",15,true,TextAlignment.Left);
-        right.Children.Add(DetailJump("jumpActual",()=>actualSection?.BringIntoView()));
         Put(body,right,1);page.Children.Add(body);
         var diff=Card("",true);
         var details=GridCols(1,1);
