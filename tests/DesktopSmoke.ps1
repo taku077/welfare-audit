@@ -10,6 +10,32 @@ public static class DesktopPlacement {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hDlg, int id);
+ public delegate bool EnumProc(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc proc, IntPtr l);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int size);
+ public static IntPtr FindButton(IntPtr parent,int id) {
+   IntPtr result=IntPtr.Zero;
+   EnumChildWindows(parent,(h,l)=>{
+     var cls=new System.Text.StringBuilder(128); GetClassName(h,cls,cls.Capacity);
+     if(GetDlgCtrlID(h)==id && cls.ToString().Equals("Button",StringComparison.OrdinalIgnoreCase) && IsWindowVisible(h) && IsWindowEnabled(h)){result=h;return false;}
+     return true;
+   },IntPtr.Zero);
+   return result;
+ }
+ public static string DescribeChildren(IntPtr parent) {
+   var output=new System.Text.StringBuilder();
+   EnumChildWindows(parent,(h,l)=>{
+     if(IsWindowVisible(h)){
+       var cls=new System.Text.StringBuilder(128);var label=new System.Text.StringBuilder(256);
+       GetClassName(h,cls,cls.Capacity);GetWindowText(h,label,label.Capacity);
+       output.AppendLine("id="+GetDlgCtrlID(h)+" class="+cls+" text="+label);
+     }
+     return true;
+   },IntPtr.Zero);
+   return output.ToString();
+ }
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -67,6 +93,8 @@ function Wait-Dialog([string]$name){
     if($d){return $d}
     Start-Sleep -Milliseconds 200
   }
+  $foreground=[DesktopPlacement]::GetForegroundWindow()
+  if($foreground -ne [IntPtr]::Zero){Write-Host ([DesktopPlacement]::DescribeChildren($foreground))}
   throw "Dialog not found: $name"
 }
 function Focus-Dialog($dialog){
@@ -80,7 +108,7 @@ function Dialog-Button($dialog,[string]$id){
   $handle=[IntPtr]$dialog.Current.NativeWindowHandle
   # Use the native child HWND rather than a duplicate or absent UIA ID.
   for($i=0;$i -lt 20;$i++){
-    $child=[DesktopPlacement]::GetDlgItem($handle,[int]$id)
+    $child=[DesktopPlacement]::FindButton($handle,[int]$id)
     if($child -ne [IntPtr]::Zero -and [DesktopPlacement]::IsWindowVisible($child) -and [DesktopPlacement]::IsWindowEnabled($child)){
       $button=[System.Windows.Automation.AutomationElement]::FromHandle($child)
       $r=$button.Current.BoundingRectangle
@@ -95,20 +123,22 @@ function Dialog-Button($dialog,[string]$id){
     }
     Start-Sleep -Milliseconds 200
   }
+  Write-Host ([DesktopPlacement]::DescribeChildren($handle))
   throw "Native dialog button unavailable: $id"
 }
 function Choose-NativeFolder([string]$title,[string]$path){
   $dialog=Wait-Dialog $title
   Focus-Dialog $dialog
-  # Use the folder-name field and submit an absolute path; navigation
-  # alone does not select the current directory in every shell version.
-  [System.Windows.Forms.SendKeys]::SendWait('%n')
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  # Navigate to the requested folder using the address bar, then explicitly
+  # press the native Select Folder button. Enter alone only navigates.
+  [System.Windows.Forms.SendKeys]::SendWait('%d')
   [System.Windows.Forms.Clipboard]::SetText($path)
   [System.Windows.Forms.SendKeys]::SendWait('^v')
-  Start-Sleep -Milliseconds 300
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-  Start-Sleep -Milliseconds 700
+  Start-Sleep -Milliseconds 800
+  $dialog=Wait-Dialog $title
+  Write-Host "Folder navigation completed; confirming native selection"
+  Dialog-Button $dialog '1'
 }
 function Set-Field([string]$id,[string]$value){
   $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
