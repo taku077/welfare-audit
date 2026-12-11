@@ -95,6 +95,14 @@ try{
   Set-Field 'special' '1000'
   Set-Field 'city' '架空市'
   Capture 'settings'
+  foreach($id in @('changeStorage','openStorage','importStorage','restoreStorage')){
+    $el=Find $id
+    if(!$el.Current.IsEnabled){throw "Storage action disabled: $id"}
+    $null=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+  }
+  $scroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if($scroll.Current.VerticallyScrollable){$scroll.SetScrollPercent(-1,100)}
+  Capture 'storage-settings'
   Click 'nav1'
   Set-Field 'oMin' '121000'
   Set-Field 'ofGross' '24000'
