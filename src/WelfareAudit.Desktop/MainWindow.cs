@@ -204,8 +204,8 @@ public sealed class MainWindow : Window
         var prev=month.AddMonths(-1);
         var of=Recognition("of",false,month,true,true);var sf=Recognition("sf",false,month,false,true);
         var oa=Recognition("oa",true,month,true,true);var sa=Recognition("sa",true,month,false,true);
-        foreach(var (prefix,actual,official,used) in new[]{("of",false,true,of),("sf",false,false,sf),("oa",true,true,oa),("sa",true,false,sa)})
-        {Show(prefix+"BasicShown",Money(used.Basic));Show(prefix+"Rec",Money(Recognition(prefix,actual,month,official,false).Amount));}
+        foreach(var (prefix,actual,isOffice,used) in new[]{("of",false,true,of),("sf",false,false,sf),("oa",true,true,oa),("sa",true,false,sa)})
+        {Show(prefix+"BasicShown",Money(used.Basic));Show(prefix+"Rec",Money(Recognition(prefix,actual,month,isOffice,false).Amount));}
         var prevSelfMin=V("sPrevMin")??Minimum(prev);
         var prevSelfEst=V("sPrevEstimate")??Recognition("sf",false,prev,false,true).Amount;
         var selfSet=Audit.Reconcile(prevSelfMin,prevSelfEst,sa.Amount,V("sPrevOther")??V("sOther",prev));
