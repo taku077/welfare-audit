@@ -9,6 +9,10 @@ public static class DesktopPlacement {
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hDlg, int id);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 }
 '@
@@ -65,37 +69,46 @@ function Wait-Dialog([string]$name){
   }
   throw "Dialog not found: $name"
 }
+function Focus-Dialog($dialog){
+  $handle=[IntPtr]$dialog.Current.NativeWindowHandle
+  $null=[DesktopPlacement]::SetForegroundWindow($handle)
+  Start-Sleep -Milliseconds 300
+  if([DesktopPlacement]::GetForegroundWindow() -ne $handle){throw "Dialog not in foreground: $($dialog.Current.Name)"}
+}
 function Dialog-Button($dialog,[string]$id){
-  $c=[System.Windows.Automation.AndCondition]::new(
-    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id),
-    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
-  $button=$dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)
-  if(!$button){
-    $buttons=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
-    foreach($b in $buttons){Write-Host "Dialog button candidate: $($b.Current.Name) id=$($b.Current.AutomationId)"}
-    throw "Dialog button not found: $id"
+  Focus-Dialog $dialog
+  $handle=[IntPtr]$dialog.Current.NativeWindowHandle
+  # Use the native child HWND rather than a duplicate or absent UIA ID.
+  for($i=0;$i -lt 20;$i++){
+    $child=[DesktopPlacement]::GetDlgItem($handle,[int]$id)
+    if($child -ne [IntPtr]::Zero -and [DesktopPlacement]::IsWindowVisible($child) -and [DesktopPlacement]::IsWindowEnabled($child)){
+      $button=[System.Windows.Automation.AutomationElement]::FromHandle($child)
+      $r=$button.Current.BoundingRectangle
+      if(!$r.IsEmpty -and $r.Width -gt 0 -and $r.Height -gt 0){
+        Write-Host "Native dialog button: $($button.Current.Name) id=$id"
+        $null=[DesktopPlacement]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))
+        [DesktopPlacement]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+        [DesktopPlacement]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        return
+      }
+    }
+    Start-Sleep -Milliseconds 200
   }
-  Write-Host "Dialog action: $($dialog.Current.Name) / $($button.Current.Name) id=$id"
-  if(!$button.Current.IsEnabled -or $button.Current.IsOffscreen){throw "Dialog button unavailable: $id"}
-  # Native shell dialogs can expose duplicate automation IDs and controls
-  # without InvokePattern. Use the actual visible button hit target.
-  $point=[System.Windows.Point]::new()
-  if(!$button.TryGetClickablePoint([ref]$point)){throw "No clickable point: $id"}
-  if(![DesktopPlacement]::SetCursorPos([int]$point.X,[int]$point.Y)){throw "Cannot position mouse: $id"}
-  [DesktopPlacement]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-  [DesktopPlacement]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 500
+  throw "Native dialog button unavailable: $id"
 }
 function Choose-NativeFolder([string]$title,[string]$path){
   $dialog=Wait-Dialog $title
-  $null=[DesktopPlacement]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
-  # Navigate using the standard address bar, not language-dependent labels.
-  [System.Windows.Forms.SendKeys]::SendWait('%d')
+  Focus-Dialog $dialog
+  # Use the folder-name field and submit an absolute path; navigation
+  # alone does not select the current directory in every shell version.
+  [System.Windows.Forms.SendKeys]::SendWait('%n')
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
   [System.Windows.Forms.Clipboard]::SetText($path)
   [System.Windows.Forms.SendKeys]::SendWait('^v')
+  Start-Sleep -Milliseconds 300
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-  Start-Sleep -Milliseconds 600
-  Dialog-Button $dialog '1'
+  Start-Sleep -Milliseconds 700
 }
 function Set-Field([string]$id,[string]$value){
   $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -393,7 +406,10 @@ try{
   Write-Host 'Testing storage cancellation'
   Click 'changeStorage'
   $cancel=Wait-Dialog '新しい保存フォルダーを作成する場所を選択'
-  Dialog-Button $cancel '2'
+  Focus-Dialog $cancel
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 700
+  if(!$script:w.Current.IsEnabled){throw 'Cancellation did not close the dialog'}
   if(Test-Path $pref){throw 'Cancelled folder choice changed preference'}
   if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Cancelled choice changed saved data'}
   Write-Host 'Testing storage confirmation'
