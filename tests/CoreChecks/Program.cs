@@ -133,4 +133,63 @@ Eq("L5",old.ReportInputs["fDate"]);Eq("L8",old.ReportInputs["aDate"]);
 Eq("L0",old.UnmappedFields["MIN"]);Eq("2031-12",old.ReportMonth);
 Eq(true,wlt.SequenceEqual(old.Original));Reject(()=>LegacyReader.Decode(wlt[..^1]));
 Reject(()=>LegacyMigration.Stage("v02-2032-01.dat",wlt));
+// End-to-end candidate creation, using actual Store and original native byte layout.
+var migrationRoot=Path.Combine(Path.GetTempPath(),"welfare-migration-test-"+Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(migrationRoot);
+try
+{
+    string source=Path.Combine(migrationRoot,"old"),destination=Path.Combine(migrationRoot,"candidate");
+    Directory.CreateDirectory(source);
+    byte[] Record(string gross,string rent,string worker)
+    {
+        var bytes=new byte[32+(12+65)*160];
+        void Put(int offset,string v)=>Encoding.Unicode.GetBytes(v).CopyTo(bytes,offset);
+        Put(0,"WAV17");Put(16,"WAS02");
+        string[] settings={"架空市","5","6","1","45","","","","",rent,"5","0"};
+        for(int i=0;i<settings.Length;i++)Put(32+i*160,settings[i]);
+        foreach(var (k,v) in new[]{("FG",gross),("FT","1500"),("FCHECK","1"),("FWORKER",worker),("FD","2032/01/10"),("AG","26000"),("AI","200"),("GP","100000"),("ADJ","-100"),("GFIRST","44000")})
+            Put(32+(12+Array.IndexOf(LegacyReader.FieldNames,k))*160,v);
+        return bytes;
+    }
+    var dec=Record("25000","30000","架空担当A");
+    var jan=Record("27000","31000","架空担当B");
+    File.WriteAllBytes(Path.Combine(source,"v02-2026-12.dat"),dec);
+    File.WriteAllBytes(Path.Combine(source,"v02-2027-01.dat"),jan);
+    var history=Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("架空の旧履歴")).ToArray();
+    File.WriteAllBytes(Path.Combine(source,"history-2026-12.txt"),history);
+    Directory.CreateDirectory(Path.Combine(source,"Backup"));
+    File.WriteAllBytes(Path.Combine(source,"Backup","20261201-v02-2026-12.dat"),dec);
+    var workerBytes=new byte[160];Encoding.Unicode.GetBytes("架空担当C").CopyTo(workerBytes,0);
+    File.WriteAllBytes(Path.Combine(source,"settings-caseworker.dat"),workerBytes);
+    var result=WelfareAudit.Desktop.LegacyImport.CreateCandidate(source,destination);
+    Eq(2,result.Months);Eq(2,result.Reports);Eq(5,result.Archive.Count);
+    Eq(true,File.Exists(Path.Combine(destination,"migration-report.json")));
+    var imported=new WelfareAudit.Desktop.Store(destination);
+    Eq("25000",imported.Get("2026-11","fGross"));Eq("27000",imported.Get("2026-12","fGross"));
+    Eq("架空担当A",imported.Get("2026-11","fWorker"));Eq("架空担当B",imported.Get("2026-12","fWorker"));
+    Eq("架空担当C",imported.Setting("worker"));Eq("100000",imported.Get("2026-12","notice"));
+    Eq("-100",imported.Get("2027-01","sAdjOverride"));Eq("11890",imported.Get("2026-12","sTerm"));
+    Eq("0",imported.Get("2027-01","sTerm"));Eq("2630",imported.Get("2026-12","winter"));
+    Eq("41290",imported.SettingForMonth("2026-12","first"));Eq("27790",imported.SettingForMonth("2026-12","second"));
+    Eq("2500",imported.SettingForMonth("2026-12","special"));Eq("30000",imported.SettingForMonth("2026-12","rent"));
+    Eq("31000",imported.SettingForMonth("2027-01","rent"));
+    Eq(true,result.Warnings.Any(x=>x.Contains("GFIRST")));
+    foreach(var item in result.Archive)
+    {
+        var original=File.ReadAllBytes(Path.Combine(source,item.RelativePath));
+        var archived=File.ReadAllBytes(Path.Combine(destination,"LegacyOriginals",item.RelativePath));
+        Eq(true,original.SequenceEqual(archived));
+        Eq(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original)),item.Sha256);
+    }
+    void RejectIo(Action action){try{action();}catch(IOException){checks++;return;}throw new Exception("Expected IO rejection");}
+    RejectIo(()=>WelfareAudit.Desktop.LegacyImport.CreateCandidate(source,destination));
+    RejectIo(()=>WelfareAudit.Desktop.LegacyImport.CreateCandidate(source,Path.Combine(source,"new")));
+    Eq(true,dec.SequenceEqual(File.ReadAllBytes(Path.Combine(source,"v02-2026-12.dat"))));
+    var invalid=Path.Combine(migrationRoot,"invalid");
+    File.WriteAllBytes(Path.Combine(source,"v02-2027-02.dat"),new byte[5]);
+    Reject(()=>WelfareAudit.Desktop.LegacyImport.CreateCandidate(source,invalid));
+    Eq(false,Directory.Exists(invalid));Eq(false,Directory.EnumerateDirectories(migrationRoot,".welfare-import-*").Any());
+    Eq("27000",new WelfareAudit.Desktop.Store(destination).Get("2026-12","fGross"));
+}
+finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
