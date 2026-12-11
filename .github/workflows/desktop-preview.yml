@@ -6,6 +6,9 @@ on:
       - 'tests/DesktopSmoke.ps1'
       - '.github/workflows/desktop-preview.yml'
   workflow_dispatch:
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -27,7 +30,7 @@ jobs:
       - name: Real desktop UI smoke test
         shell: powershell
         run: |
-          & ./tests/DesktopSmoke.ps1 -Exe ./out/WelfareAudit.Desktop.exe
+          & ([scriptblock]::Create((Get-Content ./tests/DesktopSmoke.ps1 -Raw -Encoding UTF8))) -Exe ./out/WelfareAudit.Desktop.exe
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
