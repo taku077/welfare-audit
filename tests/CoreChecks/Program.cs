@@ -218,6 +218,33 @@ try
     Eq(false,Directory.Exists(failed));
     Eq(false,Directory.EnumerateDirectories(migrationRoot,".welfare-restore-*").Any());
     Eq("123456",new WelfareAudit.Desktop.Store(destination).Get("2026-12","notice"));
+    var copy=Path.Combine(migrationRoot,"new-location");
+    imported.CopyToNewFolder(copy);
+    var copied=new WelfareAudit.Desktop.Store(copy);
+    Eq("123456",copied.Get("2026-12","notice"));
+    Eq(true,live.SequenceEqual(File.ReadAllBytes(Path.Combine(copy,"preview-state.json"))));
+    Eq(true,bak.SequenceEqual(File.ReadAllBytes(Path.Combine(copy,"preview-state.json.bak"))));
+    Eq(true,history.SequenceEqual(File.ReadAllBytes(Path.Combine(copy,"LegacyOriginals","history-2026-12.txt"))));
+    RejectIo(()=>imported.CopyToNewFolder(copy));
+    RejectIo(()=>imported.CopyToNewFolder(Path.Combine(destination,"nested")));
+    var pref=Path.Combine(migrationRoot,"config","location.txt");
+    Eq(destination,WelfareAudit.Desktop.Store.ResolveFolder(destination,pref));
+    WelfareAudit.Desktop.Store.RememberFolder(pref,copy);
+    Eq(copy,WelfareAudit.Desktop.Store.ResolveFolder(destination,pref));
+    WelfareAudit.Desktop.Store.RememberFolder(pref,recovered);
+    Eq(recovered,WelfareAudit.Desktop.Store.ResolveFolder(destination,pref));
+    Eq(copy,File.ReadAllText(pref+".bak"));
+    RejectIo(()=>WelfareAudit.Desktop.Store.RememberFolder(pref,Path.Combine(migrationRoot,"missing")));
+    Eq(recovered,WelfareAudit.Desktop.Store.ResolveFolder(destination,pref));
+    File.WriteAllText(pref,Path.Combine(migrationRoot,"unavailable"));
+    Reject(()=>WelfareAudit.Desktop.Store.ResolveFolder(destination,pref));
+    Eq(true,live.SequenceEqual(File.ReadAllBytes(livePath)));
+    var empty=new WelfareAudit.Desktop.Store(Path.Combine(migrationRoot,"empty"));
+    var emptyCopy=Path.Combine(migrationRoot,"empty-copy");
+    empty.CopyToNewFolder(emptyCopy);
+    Eq(true,File.Exists(Path.Combine(emptyCopy,"preview-state.json")));
+    Eq(false,Directory.Exists(empty.Folder));
+
 }
 finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
