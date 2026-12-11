@@ -105,6 +105,16 @@ public sealed class MainWindow : Window
     }
     private TextBlock T(string text,int size=14,bool bold=false,Brush? brush=null)=>new(){Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=brush??ink,VerticalAlignment=VerticalAlignment.Center};
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
+    private Button DetailJump(string id,Action action)
+    {
+        var b=Btn("﹀",id,action);
+        AutomationProperties.SetName(b,"詳細を表示");
+        b.ToolTip="詳細を表示";
+        ToolTipService.SetInitialShowDelay(b,0);
+        b.Background=Brushes.Transparent;b.BorderBrush=Brushes.Transparent;b.BorderThickness=new(0);
+        b.MinHeight=25;b.Padding=new(8,1,8,1);b.HorizontalAlignment=HorizontalAlignment.Right;
+        return b;
+    }
     private StackPanel Card(string heading,bool compact=false)
     {
         var s=new StackPanel();
@@ -182,7 +192,7 @@ public sealed class MainWindow : Window
             var amounts=GridCols(1,1);
             for(int j=0;j<2;j++){
                 var p=new StackPanel{Margin=new(6,1,8,0)};
-                p.Children.Add(T(j==0?"⑥ 精算後支給額":"⑧ 支給額（総支給額）",13,true));
+                p.Children.Add(T(j==0?"精算後支給額":"総支給額",13,true));
                 if(group==0&&j==1){
                     var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v));
                     AutomationProperties.SetName(input,"役所側：⑧ 支給額（総支給額）");input.ToolTip="役所の計算書の⑧支給額を入力";
@@ -220,14 +230,14 @@ public sealed class MainWindow : Window
         right.Children.Add(T("▤  当月の見込み収入認定額の計算",17,true));
         right.Children.Add(T($"{YM(months.ForecastWork)}勤務分（{Pay(months.ForecastPay)}）",13));
         Out(right,"forecastFormula",15,true,TextAlignment.Left);
-        var forecastJump=Btn("詳細を表示  ﹀","jumpForecast",()=>forecastSection?.BringIntoView());forecastJump.MinHeight=25;forecastJump.Padding=new(8,1,8,1);right.Children.Add(forecastJump);
+        right.Children.Add(DetailJump("jumpForecast",()=>forecastSection?.BringIntoView()));
         right.Children.Add(new Border{Height=1,Background=line,Margin=new(0,7,0,7)});
         right.Children.Add(T("⚖  前月分の精算",17,true));
         right.Children.Add(T($"{YM(months.ActualWork)}勤務分（{Pay(months.ActualPay)}）",13));
         Out(right,"actualAmount",16,true,TextAlignment.Left);
         Out(right,"actualFormula",14,false,TextAlignment.Left);
         Out(right,"settlementFormula",15,true,TextAlignment.Left);
-        var actualJump=Btn("詳細を表示  ﹀","jumpActual",()=>actualSection?.BringIntoView());actualJump.MinHeight=25;actualJump.Padding=new(8,1,8,1);right.Children.Add(actualJump);
+        right.Children.Add(DetailJump("jumpActual",()=>actualSection?.BringIntoView()));
         Put(body,right,1);page.Children.Add(body);
         var diff=Card("",true);
         var details=GridCols(1,1);
