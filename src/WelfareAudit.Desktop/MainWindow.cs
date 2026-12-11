@@ -482,7 +482,7 @@ public sealed class MainWindow : Window
             foreach(var label in new[]{"状況","報告日・予定日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
             {
                 var heading=T(label,12,false,muted);
-                if(forecast&&label=="操作")heading.TextAlignment=TextAlignment.Center;
+                if(forecast&&label=="操作"){heading.TextAlignment=TextAlignment.Center;heading.Margin=new(0,0,6,0);}
                 Put(header,heading,col++);
             }
             header.Margin=new(0,9,0,5);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
