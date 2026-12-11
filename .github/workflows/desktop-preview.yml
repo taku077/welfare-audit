@@ -32,7 +32,7 @@ jobs:
           $sdk=dotnet --version
           Write-Host "Selected SDK: $sdk"
           if ($sdk -notmatch '^10\.0\.') { throw "Unexpected SDK: $sdk" }
-          dotnet publish src/WelfareAudit.Desktop/WelfareAudit.Desktop.csproj -c Release -r win-x64 --self-contained true -o out
+          dotnet publish src/WelfareAudit.Desktop/WelfareAudit.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -p:DebugType=embedded -p:RuntimeFrameworkVersion=10.0.16 -o out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Real desktop UI smoke test
         shell: powershell
@@ -51,7 +51,7 @@ jobs:
         run: |
           $root=(Resolve-Path out).Path
           $files=@(Get-ChildItem out -File -Recurse | Sort-Object FullName)
-          if (!(Test-Path out/WelfareAudit.Desktop.exe) -or $files.Count -lt 2) { throw "Incomplete self-contained distribution" }
+          if (!(Test-Path out/WelfareAudit.Desktop.exe) -or $files.Count -ne 1) { throw "Expected exactly one self-contained executable" }
           $manifest=[ordered]@{
             commit=$env:GITHUB_SHA
             sdk=(dotnet --version)
@@ -75,7 +75,7 @@ jobs:
           & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./local-test/Run-LocalTest.ps1
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           $result=Get-Content ./local-test/WelfareAudit-TestResult.json -Raw | ConvertFrom-Json
-          if($result.result -ne 'PASS' -or @($result.checks).Count -lt 12){throw 'Incomplete local compatibility result'}
+          if($result.result -ne 'PASS' -or @($result.checks).Count -ne 15 -or $result.filesChecked -ne 1 -or $result.workerExitCode -ne 0){throw 'Incomplete local compatibility result'}
           Write-Host ($result | ConvertTo-Json -Depth 8)
       - name: Upload local test report
         if: always()
