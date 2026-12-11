@@ -291,4 +291,5 @@ function Stop-App {
   $reportData.durationMs=$watch.ElapsedMilliseconds
   $reportData | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
 }
-if($reportData.result -ne 'PASS'){throw 'Local compatibility checks failed; see report.'}
+if($reportData.result -ne 'PASS'){exit 1}
+exit 0
