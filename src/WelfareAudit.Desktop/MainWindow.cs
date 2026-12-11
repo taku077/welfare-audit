@@ -78,7 +78,7 @@ public sealed class MainWindow : Window
         months.Children.Add(Btn("翌年","yearNext",()=>Move(12)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
         title.FontSize=25;title.FontWeight=FontWeights.Bold;bar.Children.Add(title);header.Children.Add(bar);
-        status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・制度基準表の移植前／旧版の保存先は変更しません";header.Children.Add(status);
+        status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・限定基準／旧版の保存先は変更しません";header.Children.Add(status);
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Background=white,LastChildFill=true,Margin=new Thickness(0),Height=46};
         var save=Btn("今すぐ保存","save",()=>Save());save.Background=ink;save.Foreground=white;save.Margin=new(8,5,20,5);
@@ -210,7 +210,7 @@ public sealed class MainWindow : Window
         CompareRow(baseCard,"④ その他収入","oOther","sOther",compact:true);
         CompareRow(baseCard,"⑤ 当月支給額（精算前）","","",leftResult:"oBefore",rightResult:"sBefore",compact:true);
         CompareRow(baseCard,"⑥ 精算後支給額","oPostRecorded","",rightResult:"sAfter",compact:true);
-        CompareRow(baseCard,"⑦ 期末一時扶助","oTerm","sTerm",compact:true);
+        CompareRow(baseCard,"⑦ 期末一時扶助","oTerm","sTerm",note:"自動基準モードでは空欄なら基準額、入力値があれば優先",compact:true);
         CompareRow(baseCard,"調整一時支払","oExtra","sExtra",compact:true);
         CompareRow(baseCard,"⑧ 支給額（総支給額）","","",leftResult:"oComputed",rightResult:"sComputed",compact:true);
         Out(baseCard,"oNoticeCheck",12,false,TextAlignment.Left);outputs["oNoticeCheck"].Margin=new(0,2,0,2);
@@ -272,9 +272,10 @@ public sealed class MainWindow : Window
         CompareRow(a,"前月のその他収入","oPrevOther","sPrevOther");
         CompareRow(a,"前月の見込み収入認定額","oPrevEstimate","sPrevEstimate",note:"右空欄なら前月検算から参照");
         Out(a,"settlementNote",13,false,TextAlignment.Left);
-        var c=Card("最低生活費の計算根拠（試作）");
-        c.Children.Add(T("制度基準表は未移植。設定の入力値を使用し、年度別の法令適合は未確認です。",13,false,muted));
+        var c=Card("最低生活費の計算根拠");
+        c.Children.Add(T(VerifiedProfileEnabled?"令和8年10月基準の限定プロファイル（単身・20～64歳・3級地-1・冬季Ⅵ区）。対象外の月は自動算出しません。":"手入力した基準額を使用します。設定から確認済みの限定プロファイルを選択できます。",13,false,muted));
         Out(c,"minFormula",15,false,TextAlignment.Left);
+        Out(c,"profileTerm",13,false,TextAlignment.Left);
         MonthField(c,"対象月の自分側最低生活費（任意の上書き）","sMinOverride");
         var dates=Card("支給・参照記録");MonthField(dates,"支給・通知日","noticeDate",false);MonthField(dates,"備考","auditMemo",false);
     }
@@ -282,9 +283,13 @@ public sealed class MainWindow : Window
     private long? N(string v,bool signed=false)=>Audit.ParseYen(v,signed);
     private long? V(string field,DateOnly? d=null,bool signed=false)=>N(M(field,d),signed);
     private long? Fallback(string field,string reportField,DateOnly d)=>V(field,d)??V(reportField,d.AddMonths(-1));
+    private bool VerifiedProfileEnabled=>S("verifiedProfile")=="1";
+    private Audit.VerifiedMinimum? Profile(DateOnly d)=>VerifiedProfileEnabled?Audit.SingleAdultGrade31VI(d,N(S("count")),N(S("age")),N(S("rent"))):null;
+    private long? SelfTerm(DateOnly d)=>V("sTerm",d)??Profile(d)?.Term;
     private long? Minimum(DateOnly d)
     {
         if(V("sMinOverride",d) is long manual)return manual;
+        if(VerifiedProfileEnabled)return Profile(d)?.Minimum;
         var a=N(S("first"));var b=N(S("second"));var r=N(S("rent"));
         if(a is null||b is null||r is null)return null;
         return a+b+r+(N(S("special"))??0)+(V("winter",d)??0);
@@ -317,12 +322,12 @@ public sealed class MainWindow : Window
         long? officeSettlement=officeOld is long ob&&officeNew is long on?on-ob:null;
         var oAdj=V("oAdj",signed:true)??V("oAdjDetail",signed:true)??0;
         long? sAdj=V("sAdjOverride",signed:true)??selfSet?.Adjustment;
-        var self=Audit.Calculate(Minimum(month),sf.Amount,sAdj,V("sOther"),V("sTerm"),V("sExtra"));
+        var self=Audit.Calculate(Minimum(month),sf.Amount,sAdj,V("sOther"),SelfTerm(month),V("sExtra"));
         var official=Audit.Calculate(V("oMin"),of.Amount,oAdj,V("oOther"),V("oTerm"),V("oExtra"));
         long? post=V("oPostRecorded")??official?.AfterSettlement;
         var notice=V("notice");bool provisional=sAdj is null;
         Show("oPost",Money(post));Show("sPost",Money(self?.AfterSettlement)+(self!=null&&provisional?"（暫定）":""));
-        Show("oAid",$"期末 {Money(V("oTerm")??0)} ＋ 調整 {Money(V("oExtra")??0)}");Show("sAid",$"期末 {Money(V("sTerm")??0)} ＋ 調整 {Money(V("sExtra")??0)}");
+        Show("oAid",$"期末 {Money(V("oTerm")??0)} ＋ 調整 {Money(V("oExtra")??0)}");Show("sAid",$"期末 {Money(SelfTerm(month)??0)} ＋ 調整 {Money(V("sExtra")??0)}");
         Show("sTotal",Money(self?.Total)+(self!=null&&provisional?"（暫定）":""));
         Show("postDiff",provisional?"精算未確定":Difference(Audit.Difference(self?.AfterSettlement,post)));
         Show("totalDiff",provisional?"精算未確定":Difference(Audit.Difference(self?.Total,notice)));
@@ -358,7 +363,12 @@ public sealed class MainWindow : Window
         Show("forecastRef",$"報告から参照：見込み {M("fGross",prev)} 円 ／ 交通費 {M("fTransit",prev)} 円（上書き入力優先）");
         Show("oNew",Money(officeNew));Show("sNew",Money(selfSet?.After));Show("sOld",Money(selfSet?.Before));Show("oSettlement",Money(officeSettlement));Show("sSettlement",Money(selfSet?.Adjustment));
         Show("settlementNote",$"変更後 − 変更前：役所 {Money(officeNew)} − {Money(officeOld)} ／ 自分 {Money(selfSet?.After)} − {Money(selfSet?.Before)}");
-        Show("minFormula",$"第1類 {S("first")} ＋ 第2類 {S("second")} ＋ 住宅 {S("rent")} ＋ 特例等 {S("special")} ＋ 冬季 {M("winter")} ＝ {Money(Minimum(month))}");
+        var profile=Profile(month);
+        if(V("sMinOverride") is long overrideMin)Show("minFormula","最低生活費：手動上書き "+Money(overrideMin));
+        else if(profile is not null)Show("minFormula",$"第1類 {profile.First:N0} ＋ 第2類 {profile.Second:N0} ＋ 特例 {profile.Special:N0} ＋ 経過 {profile.Transitional:N0} ＋ 冬季 {profile.Winter:N0} ＋ 住宅 {profile.Rent:N0} ＝ {Money(profile.Minimum)}");
+        else if(VerifiedProfileEnabled)Show("minFormula","対象外の月・世帯条件、または設定未入力。最低生活費は未確定です。手入力モードまたは当月の上書きを使用してください。");
+        else Show("minFormula",$"第1類 {S("first")} ＋ 第2類 {S("second")} ＋ 住宅 {S("rent")} ＋ 特例等 {S("special")} ＋ 冬季 {M("winter")} ＝ {Money(Minimum(month))}");
+        Show("profileTerm",profile is not null?$"⑦ 期末一時扶助：基準 {Money(profile.Term)} ／ 適用 {Money(SelfTerm(month))}（手入力優先）":"⑦ 期末一時扶助：手入力額を使用");
         return $"最低生活費 {Money(Minimum(month))}; 見込み {Money(sf.Amount)}; 精算 {Money(sAdj)}; 精算前 {Money(self?.BeforeSettlement)}; 精算後 {Money(self?.AfterSettlement)}; 総額 {Money(self?.Total)}; 役所通知 {Money(notice)}";
     }
     private void Refresh()
@@ -460,7 +470,15 @@ public sealed class MainWindow : Window
     private void Settings()
     {
         var c=Card("基本設定");SettingField(c,"市区町村","city",false);SettingField(c,"世帯人数","count");SettingField(c,"年齢","age");SettingField(c,"住宅扶助","rent");
-        var b=Card("基準額（試作・手入力）");b.Children.Add(T("自動基準表は未移植です。入力値から合算します。",13,false,muted));
+        var b=Card("基準額");
+        var rateMode=new CheckBox{Content="確認済み基準を使用（令和8年10月・単身20～64歳・3級地-1・冬季Ⅵ区）",IsChecked=VerifiedProfileEnabled,Margin=new(0,4,0,8)};
+        AutomationProperties.SetAutomationId(rateMode,"verifiedProfile");
+        rateMode.Checked+=(_,_)=>{if(!building){store.State.Settings["verifiedProfile"]="1";Changed();}};
+        rateMode.Unchecked+=(_,_)=>{if(!building){store.State.Settings["verifiedProfile"]="0";Changed();}};
+        b.Children.Add(rateMode);
+        b.Children.Add(T("対象期間：2026年10月～2027年9月。通常の居宅単身世帯のみ。個別の加算・日割・例外は別途確認。住宅扶助は設定の実認定額を使用します。",13,false,muted));
+        b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
+        b.Children.Add(T("以下は手入力モードの基準額（自動基準では使用しません）。",13,true));
         SettingField(b,"第1類","first");SettingField(b,"第2類","second");SettingField(b,"特例等の固定加算","special");MonthField(b,"対象月の冬季加算","winter");
         var f=Card("保存先（試作専用）");f.Children.Add(T(store.Folder,13,false,muted));f.Children.Add(T("旧版とは別のJSONに保存。旧版データの自動移行は未対応。",13,false,muted));
     }
