@@ -578,7 +578,7 @@ try{
   Choose-NativeFolder '旧版の保存フォルダーを選択' $legacy
   Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
   Dialog-Button (Wait-Dialog '保存先の確認') '6'
-  Dialog-Button (Wait-Dialog '取り込み完了') '1'
+  Dialog-Button (Wait-Dialog '取り込み完了') '2'
   $guiImport=[IO.File]::ReadAllText($pref)
   if(!(Test-Path (Join-Path $guiImport 'migration-report.json'))){throw 'GUI import report missing'}
   if((Get-FileHash (Join-Path $guiImport 'LegacyOriginals/v02-2026-12.dat') -Algorithm SHA256).Hash -ne $before){throw 'GUI imported original changed'}
