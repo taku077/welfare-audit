@@ -437,6 +437,7 @@ public sealed class MainWindow : Window
             filters.Children.Add(T("表示年度  ",13));filters.Children.Add(yearFilter);
             filters.Children.Add(T("表示  ",13));
             var filter=new ComboBox{Width=150,MinHeight=32,ItemsSource=new[]{"すべての報告","報告予定","報告済み"},SelectedIndex=reportFilter};
+            if(sub==1)filter.Style=(Style)FindResource("ForecastYearSelector");
             filter.SelectionChanged+=(_,_)=>{if(building)return;reportFilter=filter.SelectedIndex;Render();};
             filters.Children.Add(filter);DockPanel.SetDock(filters,Dock.Right);h.Children.Add(filters);
             h.Children.Add(T("給与"+(sub==1?"見込み":"明細")+"の報告予定と報告済みの一覧です。",13,false,muted));page.Children.Add(h);
