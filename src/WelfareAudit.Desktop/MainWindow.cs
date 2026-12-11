@@ -110,11 +110,16 @@ public sealed class MainWindow : Window
         Render();
     }
     private TextBlock T(string text,int size=14,bool bold=false,Brush? brush=null)=>new(){Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=brush??ink,VerticalAlignment=VerticalAlignment.Center};
-    private Button PeriodButton(string text,string id,Action action)
+    private FrameworkElement PeriodButton(string text,string id,Action action)
     {
         var button=Btn(text,id,action);
         button.Style=(Style)FindResource("PeriodNavigationButton");
-        return button;
+        // Reference crop: the visible date glyphs are approximately 13 pixels high
+        // at the 100% capture scale. Scale the complete approved button uniformly,
+        // not its font or corner radius independently. Preserve external spacing.
+        var margin=button.Margin;button.Margin=new Thickness(0);
+        return new Viewbox{Child=button,Height=13,Stretch=Stretch.Uniform,
+            StretchDirection=StretchDirection.DownOnly,VerticalAlignment=VerticalAlignment.Center,Margin=margin};
     }
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
     private Button DetailJump(string id,Action action)
