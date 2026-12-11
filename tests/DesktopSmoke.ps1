@@ -178,6 +178,36 @@ function Stop-App {
   }
 }
 try{
+  # Isolated synthetic visual fixture matching the confirmed reference's sample rows.
+  # No user data is used; the ordinary calculation regression fixture remains separate.
+  $regularData=$data
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-forecast-reference-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory $data | Out-Null
+  $fixture=@{Schema=1;Settings=@{worker='サンプル担当者'};Months=@{};History=@()}
+  foreach($row in @(
+    @('2026-09','2026/09/09','50000'),
+    @('2026-10','2026/10/01','40000'),
+    @('2026-11','2026/11/09','40000'),
+    @('2026-12','2026/12/08','45000')
+  )){
+    $fixture.Months[$row[0]]=@{fDate=$row[1];fGross=$row[2];fDone='1';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  }
+  $fixture.Months['2027-01']=@{fPlan='2027/01/10';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  [IO.File]::WriteAllText((Join-Path $data 'preview-state.json'),($fixture|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
+  Start-App '2026-12'
+  Click 'reportTab1'
+  $null=Find 'forecastYearFilter'
+  $null=Find 'forecastStatusFilter'
+  $monthCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'monthPrev')
+  $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
+  if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Confirmed forecast reference must not show month navigation'}
+  Capture 'forecast-reference'
+  Click 'editf2026-12'
+  Capture 'forecast-reference-menu'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 300
+  Stop-App
+  $data=$regularData
   Start-App
   Click 'nav3'
   Set-Field 'first' '45000'
