@@ -31,7 +31,9 @@ public sealed class MainWindow : Window
     private int? forecastDisplayYear;
     private int forecastDisplayRange;
     private int reportFilter=0;
-    private int reportYearRange=0;
+    private int? actualDisplayYear;
+    private int actualDisplayRange;
+    private int actualReportFilter;
     private readonly Dictionary<string,TextBlock> outputs=new();
     private DateOnly month;
     private int tab=1, sub=0;
@@ -206,14 +208,14 @@ public sealed class MainWindow : Window
             int selected=tab==0?sub:tab+2;
             title.Text=new[]{"当月にやること","見込み報告一覧","給与明細報告一覧","月別支給明細・検算","計算・変更履歴","設定"}[selected];
             for(int i=0;i<nav.Count;i++){nav[i].Background=i==selected?ink:white;nav[i].Foreground=i==selected?white:ink;nav[i].BorderBrush=i==selected?ink:white;}
-            bool forecast=tab==0&&sub==1;
+            bool forecast=tab==0&&sub!=0;
             normalHeader.Visibility=forecast?Visibility.Collapsed:Visibility.Visible;
             forecastHeader.Visibility=forecast?Visibility.Visible:Visibility.Collapsed;
             status.Visibility=forecast&&lastError==""?Visibility.Collapsed:Visibility.Visible;
             saveFooter.Visibility=forecast?Visibility.Collapsed:Visibility.Visible;
             page.Margin=forecast?new(30,1,24,12):new(24,4,24,16);
             forecastHeader.Children.Clear();
-            if(forecast)BuildForecastHeader();
+            if(forecast)BuildReportHeader(sub==1);
             if(tab==0)Tasks();else if(tab==1)AuditPage();else if(tab==2)History();else Settings();
         }finally{building=false;}scroll.ScrollToTop();Refresh();
     }
@@ -472,33 +474,33 @@ public sealed class MainWindow : Window
         return new System.Windows.Controls.Viewbox{Width=size,Height=size,Margin=new(0,0,9,0),VerticalAlignment=VerticalAlignment.Center,
             Child=new System.Windows.Shapes.Path{Data=Geometry.Parse(data),Stroke=ink,StrokeThickness=1.7,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Stretch=Stretch.Uniform}};
     }
-    private void BuildForecastHeader()
+    private void BuildReportHeader(bool forecast)
     {
         var filters=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var choices=new List<(int Year,int Range,string Text)>();
-        int year=forecastDisplayYear??month.Year;
+        int year=(forecast?forecastDisplayYear:actualDisplayYear)??month.Year;
         foreach(int y in Enumerable.Range(Math.Min(1901,year),Math.Max(2199,year)-Math.Min(1901,year)+1).Reverse()){
             choices.Add((y,0,$"{y}年 ～ {y+1}年"));choices.Add((y,1,$"{y}年"));
         }
-        var selected=choices.FindIndex(x=>x.Year==year&&x.Range==forecastDisplayRange);
+        var selected=choices.FindIndex(x=>x.Year==year&&x.Range==(forecast?forecastDisplayRange:actualDisplayRange));
         ComboBox Filter(string id,double width,IEnumerable<string> values,int index)
         {
             var box=new ComboBox{Width=width,Height=25,MinHeight=25,FontSize=12,ItemsSource=values,SelectedIndex=index,
                 Style=(Style)FindResource("ForecastYearSelector"),Background=white,BorderBrush=line,BorderThickness=new(1),VerticalAlignment=VerticalAlignment.Center};
             AutomationProperties.SetAutomationId(box,id);return box;
         }
-        var years=Filter("forecastYearFilter",136,choices.Select(x=>x.Text).ToArray(),selected);
-        years.SelectionChanged+=(_,_)=>{if(building||years.SelectedIndex<0)return;var option=choices[years.SelectedIndex];forecastDisplayYear=option.Year;forecastDisplayRange=option.Range;Render();};
+        var years=Filter(forecast?"forecastYearFilter":"actualYearFilter",136,choices.Select(x=>x.Text).ToArray(),selected);
+        years.SelectionChanged+=(_,_)=>{if(building||years.SelectedIndex<0)return;var option=choices[years.SelectedIndex];if(forecast){forecastDisplayYear=option.Year;forecastDisplayRange=option.Range;}else{actualDisplayYear=option.Year;actualDisplayRange=option.Range;}Render();};
         filters.Children.Add(T("表示年度",11,false,muted));years.Margin=new(8,0,18,0);filters.Children.Add(years);
         filters.Children.Add(T("表示",11,false,muted));
-        var states=Filter("forecastStatusFilter",128,new[]{"すべての報告","報告予定","報告済み"},reportFilter);
-        states.Margin=new(8,0,0,0);states.SelectionChanged+=(_,_)=>{if(building||states.SelectedIndex<0)return;reportFilter=states.SelectedIndex;Render();};
+        var states=Filter(forecast?"forecastStatusFilter":"actualStatusFilter",128,new[]{"すべての報告","報告予定","報告済み"},forecast?reportFilter:actualReportFilter);
+        states.Margin=new(8,0,0,0);states.SelectionChanged+=(_,_)=>{if(building||states.SelectedIndex<0)return;if(forecast)reportFilter=states.SelectedIndex;else actualReportFilter=states.SelectedIndex;Render();};
         filters.Children.Add(states);DockPanel.SetDock(filters,Dock.Right);forecastHeader.Children.Add(filters);
         var heading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var headingIcon=ReportIcon("document",18);headingIcon.Margin=new(0,0,17,0);heading.Children.Add(headingIcon);
         var words=new StackPanel();
-        words.Children.Add(T("見込み報告一覧",19,true));
-        words.Children.Add(T("給与見込みの報告予定と報告済みの一覧です。",11,false,muted));
+        words.Children.Add(T(forecast?"見込み報告一覧":"給与明細報告一覧",19,true));
+        words.Children.Add(T(forecast?"給与見込みの報告予定と報告済みの一覧です。":"給与明細の報告予定と報告済みの一覧です。",11,false,muted));
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
@@ -513,25 +515,7 @@ public sealed class MainWindow : Window
     }
     private void Tasks()
     {
-        if(sub==1){ForecastWorkerLine();ReportList(true);return;}
-        if(sub!=0)
-        {
-            var h=new DockPanel{Margin=new(0,0,0,10)};
-            var filters=new StackPanel{Orientation=Orientation.Horizontal};
-            var yearFilter=new ComboBox{Width=155,MinHeight=32,Margin=new(0,0,14,0),ItemsSource=new[]{month.Year+"年 ～ "+(month.Year+1)+"年",month.Year+"年"},SelectedIndex=reportYearRange};
-            if(sub==1)yearFilter.Style=(Style)FindResource("ForecastYearSelector");
-            yearFilter.SelectionChanged+=(_,_)=>{if(building)return;reportYearRange=yearFilter.SelectedIndex;Render();};
-            filters.Children.Add(T("表示年度  ",13));filters.Children.Add(yearFilter);
-            filters.Children.Add(T("表示  ",13));
-            var filter=new ComboBox{Width=150,MinHeight=32,ItemsSource=new[]{"すべての報告","報告予定","報告済み"},SelectedIndex=reportFilter};
-            if(sub==1)filter.Style=(Style)FindResource("ForecastYearSelector");
-            filter.SelectionChanged+=(_,_)=>{if(building)return;reportFilter=filter.SelectedIndex;Render();};
-            filters.Children.Add(filter);DockPanel.SetDock(filters,Dock.Right);h.Children.Add(filters);
-            h.Children.Add(T("給与"+(sub==1?"見込み":"明細")+"の報告予定と報告済みの一覧です。",13,false,muted));page.Children.Add(h);
-            var workerLine=T("♙  担当ケースワーカー： "+(S("worker")==""?"未設定":S("worker")),15,true);
-            workerLine.Margin=new(0,0,0,10);page.Children.Add(workerLine);
-            ReportList(sub==1);return;
-        }
+        if(sub!=0){ForecastWorkerLine();ReportList(sub==1);return;}
         page.Children.Add(T(YM(month)+"の報告予定・提出状況",14,false,muted));
         var worker=Card("担当ケースワーカー");SettingField(worker,"現在の担当者（変更まで保存）","worker",false);
         foreach(bool forecast in new[]{false,true})
@@ -556,74 +540,73 @@ public sealed class MainWindow : Window
     private void ReportList(bool forecast)
     {
         string p=forecast?"f":"a";var dates=new List<DateOnly>();
-        int viewYear=forecast?(forecastDisplayYear??month.Year):month.Year;
-        int range=forecast?forecastDisplayRange:reportYearRange;
+        int viewYear=(forecast?forecastDisplayYear:actualDisplayYear)??month.Year;
+        int range=forecast?forecastDisplayRange:actualDisplayRange;
+        int stateFilter=forecast?reportFilter:actualReportFilter;
         int monthsToShow=range==0?24:12;
         for(int i=0;i<monthsToShow;i++){var d=new DateOnly(viewYear,1,1).AddMonths(i);if(new[]{"Date","Plan","Gross","Done","Memo"}.Any(f=>M(p+f,d)!=""))dates.Add(d);}
         bool Within(DateOnly d)=>d.Year==viewYear||(range==0&&d.Year==viewYear+1);
         var next=month.AddMonths(1);if(Within(month)&&!dates.Contains(month))dates.Add(month);if(Within(next)&&!dates.Contains(next))dates.Add(next);
         foreach(bool done in new[]{false,true})
         {
-            if(reportFilter==1&&done||reportFilter==2&&!done)continue;
+            if(stateFilter==1&&done||stateFilter==2&&!done)continue;
             var items=dates.Where(d=>(M(p+"Done",d)=="1")==done).OrderByDescending(d=>done?d:DateOnly.MaxValue.AddDays(-d.DayNumber)).ToList();
-            var card=forecast?new StackPanel{Margin=new(0,0,0,7)}:Card("");
-            if(forecast){
+            var card=new StackPanel{Margin=new(0,0,0,7)};
+            {
                 page.Children.Add(card);
                 var heading=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,2)};
                 heading.Children.Add(ReportIcon(done?"check":"calendar",16));
                 heading.Children.Add(T((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）",15,true));
                 card.Children.Add(heading);
-            }else card.Children.Add(T((done?"✓ 報告済み":"▣ 今後の報告予定")+$"（{items.Count}件）",18,true));
-            Grid ReportColumns()=>forecast?GridCols(.95,1.07,1.29,1.31,1,1.28,1.17,1.15,.45):GridCols(1,1.05,1.35,1.35,1.05,1.35,1.3,1.1,.55);
+            }
+            Grid ReportColumns()=>GridCols(.95,1.07,1.29,1.31,1,1.28,1.17,1.15,.45);
             var header=ReportColumns();int col=0;
             foreach(var label in new[]{"状況","報告日・予定日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
             {
-                var heading=T(forecast&&label=="操作"?"":label,forecast?11:12,false,muted);
-                if(forecast)heading.Margin=new(14,0,0,0);
+                var heading=T(label=="操作"?"":label,11,false,muted);
+                heading.Margin=new(14,0,0,0);
                 Put(header,heading,col++);
             }
-            header.Margin=forecast?new(0,0,0,1):new(0,9,0,5);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
+            header.Margin=new(0,0,0,1);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
-                var row=ReportColumns();row.Margin=forecast?new(0,0,0,0):new(0,6,0,6);if(forecast)row.MinHeight=18;
+                var row=ReportColumns();row.Margin=new(0);row.MinHeight=18;
                 var state=new StackPanel{Orientation=Orientation.Horizontal};
-                var badge=new Border{Width=forecast?(done?11:8):15,Height=forecast?(done?11:8):15,CornerRadius=new(8),Background=done?success:forecast?B("#F59E0B"):pending,Margin=forecast?new(14,0,5,0):new(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
-                if(done)badge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=forecast?8:11,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-                state.Children.Add(badge);state.Children.Add(T(done?"報告済み":"報告予定",forecast?11:12,true));
+                var badge=new Border{Width=done?11:8,Height=done?11:8,CornerRadius=new(8),Background=done?success:B("#F59E0B"),Margin=new(14,0,5,0),VerticalAlignment=VerticalAlignment.Center};
+                if(done)badge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=8,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+                state.Children.Add(badge);state.Children.Add(T(done?"報告済み":"報告予定",11,true));
                 Put(row,state,0);
                 string date=M(p+(done?"Date":"Plan"),d);
-                void Cell(string value,int column,int size,bool bold=false){var t=T(value,size,bold);if(forecast){t.Margin=new(14,0,2,0);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;t.ToolTip=value;}Put(row,t,column);}
-                Cell(date==""?"日付未定":date,1,forecast?12:13);
-                Cell(YM(d.AddMonths(forecast?-1:-2))+"勤務分",2,forecast?12:14,true);
-                Cell(Pay(d.AddMonths(forecast?0:-1)),3,forecast?12:13);
+                void Cell(string value,int column,int size,bool bold=false){var t=T(value,size,bold);t.Margin=new(14,0,2,0);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;t.ToolTip=value;Put(row,t,column);}
+                Cell(date==""?"日付未定":date,1,12);
+                Cell(YM(d.AddMonths(forecast?-1:-2))+"勤務分",2,12,true);
+                Cell(Pay(d.AddMonths(forecast?0:-1)),3,12);
                 string amount;try{amount=Money(N(M(p+"Gross",d)));}catch(FormatException){amount="入力確認";}
-                if(forecast&&M(p+"Gross",d)=="")amount="未定";
-                Cell(amount,4,forecast?13:15,true);
-                Cell(YM(d.AddMonths(1))+"支給分",5,forecast?12:13);
+                if(M(p+"Gross",d)=="")amount="未定";
+                Cell(amount,4,13,true);
+                Cell(YM(d.AddMonths(1))+"支給分",5,12);
                 var trips=M(p+"Trips",d);var transit=M(p+"Transit",d);
-                string shownTransit=transit;if(forecast&&long.TryParse(transit,out long parsedTransit))shownTransit=parsedTransit.ToString("N0");
-                Cell((trips==""?"未定":trips+"回")+(transit==""?"":"（"+shownTransit+"円）"),6,forecast?12:13);
+                string shownTransit=transit;if(long.TryParse(transit,out long parsedTransit))shownTransit=parsedTransit.ToString("N0");
+                Cell((trips==""?"未定":trips+"回")+(transit==""?"":"（"+shownTransit+"円）"),6,12);
                 var workerName=M(p+"Worker",d);
-                Cell(workerName==""?"未設定":workerName,7,forecast?12:13);
+                Cell(workerName==""?"未設定":workerName,7,12);
                 void Edit(){if(Save()){month=d;sub=0;Render();}}
-                if(forecast){
+                {
                     var edit=Btn("⋯","edit"+p+Key(d),()=>{});
                     edit.BorderThickness=new(0);edit.BorderBrush=Brushes.Transparent;edit.Background=white;
                     edit.Padding=new(0);edit.Margin=new(0);edit.MinHeight=18;
                     ((TextBlock)edit.Content).FontSize=14;AutomationProperties.SetName(edit,"操作");edit.ToolTip="操作";
                     var menu=new ContextMenu{Style=(Style)FindResource("ForecastRowMenu"),Width=100,Background=white,BorderBrush=line,BorderThickness=new(1),Padding=new(3),PlacementTarget=edit,Placement=System.Windows.Controls.Primitives.PlacementMode.Relative};
-                    string detail=$"勤務対象年月：{YM(d.AddMonths(-1))}勤務分\n給与：{Pay(d)}\n保護費反映月：{YM(d.AddMonths(1))}支給分\n報告日・予定日：{date}\n見込み額：{amount}\n通勤回数：{trips}\n交通費：{shownTransit}\n担当者：{workerName}\n備考：{M(p+"Memo",d)}";
+                    string detail=$"勤務対象年月：{YM(d.AddMonths(forecast?-1:-2))}勤務分\n給与：{Pay(d.AddMonths(forecast?0:-1))}\n保護費反映月：{YM(d.AddMonths(1))}支給分\n報告日・予定日：{date}\n{(forecast?"見込み額":"給与額")}：{amount}\n通勤回数：{trips}\n交通費：{shownTransit}\n担当者：{workerName}\n備考：{M(p+"Memo",d)}";
+                    if(!forecast)detail+="\n雇用保険料等："+M("aInsurance",d);
                     void Item(string title,string icon,Action action){
                         var item=new MenuItem{Style=(Style)FindResource("ForecastRowMenuItem"),FontSize=12,Padding=new(4,2,4,2),Header=title,Icon=ReportIcon(icon,12)};
                         item.Click+=(_,_)=>action();menu.Items.Add(item);
                     }
                     Item("編集","edit",Edit);
-                    Item("詳細を見る","document",()=>MessageBox.Show(this,detail,"見込み報告の詳細",MessageBoxButton.OK,MessageBoxImage.Information));
+                    Item("詳細を見る","document",()=>MessageBox.Show(this,detail,forecast?"見込み報告の詳細":"給与明細報告の詳細",MessageBoxButton.OK,MessageBoxImage.Information));
                     Item("コピー","copy",()=>{try{Clipboard.SetText(detail);}catch(Exception ex){MessageBox.Show(this,ex.Message,"コピーできませんでした");}});
                     edit.ContextMenu=menu;edit.Click+=(_,_)=>{menu.HorizontalOffset=edit.ActualWidth-menu.Width;menu.VerticalOffset=edit.ActualHeight;menu.IsOpen=true;};Put(row,edit,8);
-                }else{
-                    var edit=Btn("⋯","edit"+p+Key(d),Edit);
-                    edit.Padding=new(3);AutomationProperties.SetName(edit,"編集");edit.ToolTip="編集";Put(row,edit,8);
                 }
                 card.Children.Add(row);card.Children.Add(new Border{Height=1,Background=line});
             }
