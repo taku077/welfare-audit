@@ -193,6 +193,13 @@ try{
     $fixture.Months[$row[0]]=@{fDate=$row[1];fGross=$row[2];fDone='1';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
   }
   $fixture.Months['2027-01']=@{fPlan='2027/01/10';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  foreach($key in @('2026-09','2026-10','2026-11','2026-12','2027-01')){
+    $record=$fixture.Months[$key]
+    $record.aTrips='1';$record.aTransit='1940';$record.aWorker='サンプル担当者'
+    if($record.fDone -eq '1'){
+      $record.aDone='1';$record.aDate=$record.fDate;$record.aGross=$record.fGross;$record.aInsurance='206'
+    }else{$record.aPlan=$record.fPlan}
+  }
   [IO.File]::WriteAllText((Join-Path $data 'preview-state.json'),($fixture|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
   Start-App '2026-12'
   Click 'reportTab1'
@@ -204,6 +211,16 @@ try{
   Capture 'forecast-reference'
   Click 'editf2026-12'
   Capture 'forecast-reference-menu'
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 300
+  Click 'reportTab2'
+  $null=Find 'actualYearFilter'
+  $null=Find 'actualStatusFilter'
+  $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
+  if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Salary report must share confirmed report navigation design'}
+  Capture 'salary-reference'
+  Click 'edita2026-12'
+  Capture 'salary-reference-menu'
   [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
   Start-Sleep -Milliseconds 300
   Stop-App
@@ -319,6 +336,7 @@ try{
   Capture 'estimate-list'
   Click 'reportTab2'
   Capture 'actual-list'
+  Click 'nav0'
   Click 'save'
   if(!(Test-Path (Join-Path $data 'preview-state.json'))){throw 'No saved data'}
   Stop-App
