@@ -94,4 +94,43 @@ foreach(var (magic,count) in new[]{("WAV17",65),("WAV16",59),("WAV09",53),("WAV0
     Reject(()=>LegacyReader.Decode(bytes[..^1]));
 }
 Reject(()=>LegacyReader.Decode(new byte[32]));
+// Exact native record layout and staging, with deliberately synthetic data only.
+byte[] LegacyFixture(string version,int fieldCount)
+{
+    var bytes=new byte[32+(12+fieldCount)*160];
+    void Put(int offset,string value)=>Encoding.Unicode.GetBytes(value).CopyTo(bytes,offset);
+    Put(0,version);Put(16,"WAS02");
+    for(int i=0;i<12;i++)Put(32+i*160,"S"+i);
+    for(int i=0;i<fieldCount;i++)Put(32+(12+i)*160,"F"+i);
+    return bytes;
+}
+foreach(var (version,count) in new[]{("WAV17",65),("WAV16",59),("WAV09",53),("WAV05",46),("WAV02",38)})
+{
+    var raw=LegacyFixture(version,count);
+    var staged=LegacyMigration.Stage("v02-2032-01.dat",raw);
+    Eq("2032-01",staged.BenefitMonth);Eq("2031-12",staged.ReportMonth);
+    Eq(version,staged.Version);Eq(true,raw.SequenceEqual(staged.Original));
+    Eq(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw)),staged.Sha256);
+    Eq(65,staged.RawFields.Count);Eq(12,staged.RawSettings.Count);
+    Eq("S9",staged.RawSettings["RENT"]);
+    Eq("F1",staged.ReportInputs["fGross"]);Eq("F6",staged.ReportInputs["aGross"]);
+    Eq("F31",staged.AuditInputs["notice"]);Eq("F17",staged.AuditInputs["sAdjOverride"]);
+    Eq("F12",staged.UnmappedFields["MIN"]); // Inactive legacy minimum must not become an active override.
+    Eq(count>58?"F58":"",staged.AuditInputs["ofInsurance"]);
+    Eq(count>61?"F61":"",staged.ReportInputs["aWorker"]);
+    Eq(count>64?"F64":"",staged.ReportInputs["fTrips"]);
+    for(int i=0;i<count;i++)Eq("F"+i,staged.RawFields[LegacyReader.FieldNames[i]]);
+    Reject(()=>LegacyMigration.Stage("v02-2032-13.dat",raw));
+    Reject(()=>LegacyMigration.Stage("backup.dat",raw));
+    Reject(()=>LegacyMigration.Stage("2032-01.dat",raw));
+}
+var wlt=new byte[16+11*80];
+Encoding.Unicode.GetBytes("WLT01").CopyTo(wlt,0);
+for(int i=0;i<11;i++)Encoding.Unicode.GetBytes("L"+i).CopyTo(wlt,16+i*80);
+var old=LegacyMigration.Stage("2032-01.dat",wlt);
+Eq("WLT01",old.Version);Eq(0,old.RawSettings.Count);Eq("L10",old.AuditInputs["notice"]);
+Eq("L5",old.ReportInputs["fDate"]);Eq("L8",old.ReportInputs["aDate"]);
+Eq("L0",old.UnmappedFields["MIN"]);Eq("2031-12",old.ReportMonth);
+Eq(true,wlt.SequenceEqual(old.Original));Reject(()=>LegacyReader.Decode(wlt[..^1]));
+Reject(()=>LegacyMigration.Stage("v02-2032-01.dat",wlt));
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
