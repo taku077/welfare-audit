@@ -432,6 +432,7 @@ public sealed class MainWindow : Window
             var h=new DockPanel{Margin=new(0,0,0,10)};
             var filters=new StackPanel{Orientation=Orientation.Horizontal};
             var yearFilter=new ComboBox{Width=155,MinHeight=32,Margin=new(0,0,14,0),ItemsSource=new[]{month.Year+"年 ～ "+(month.Year+1)+"年",month.Year+"年"},SelectedIndex=reportYearRange};
+            if(sub==1)yearFilter.Style=(Style)FindResource("ForecastYearSelector");
             yearFilter.SelectionChanged+=(_,_)=>{if(building)return;reportYearRange=yearFilter.SelectedIndex;Render();};
             filters.Children.Add(T("表示年度  ",13));filters.Children.Add(yearFilter);
             filters.Children.Add(T("表示  ",13));
@@ -500,6 +501,7 @@ public sealed class MainWindow : Window
                 var workerName=M(p+"Worker",d);
                 Put(row,T(workerName==""?"未設定":workerName,13),7);
                 var edit=Btn("⋯","edit"+p+Key(d),()=>{if(Save()){month=d;sub=0;Render();}});
+                if(forecast){edit.BorderThickness=new(0);edit.BorderBrush=Brushes.Transparent;}
                 edit.Padding=new(3);AutomationProperties.SetName(edit,"編集");edit.ToolTip="編集";Put(row,edit,8);
                 card.Children.Add(row);card.Children.Add(new Border{Height=1,Background=line});
             }
