@@ -5,6 +5,9 @@ on:
       - 'global.json'
       - 'src/WelfareAudit.Desktop/**'
       - 'tests/DesktopSmoke.ps1'
+      - 'tests/LocalCompatibility.ps1'
+      - 'tests/Run-LocalTest.ps1'
+      - 'tests/Start-Test.cmd'
       - '.github/workflows/desktop-preview.yml'
   workflow_dispatch:
 concurrency:
@@ -60,6 +63,37 @@ jobs:
             })
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content out/distribution-manifest.json -Encoding utf8
+      - name: Assemble and run local compatibility package
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force local-test/app | Out-Null
+          Copy-Item out/* local-test/app -Recurse -Force
+          foreach($file in @('LocalCompatibility.ps1','Run-LocalTest.ps1')){
+            Get-Content (Join-Path tests $file) -Raw -Encoding UTF8 | Set-Content (Join-Path local-test $file) -Encoding UTF8
+          }
+          Copy-Item tests/Start-Test.cmd local-test/Start-Test.cmd
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./local-test/Run-LocalTest.ps1
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+          $result=Get-Content ./local-test/WelfareAudit-TestResult.json -Raw | ConvertFrom-Json
+          if($result.result -ne 'PASS' -or @($result.checks).Count -lt 12){throw 'Incomplete local compatibility result'}
+          Write-Host ($result | ConvertTo-Json -Depth 8)
+      - name: Upload local test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-compatibility-ci-report
+          path: local-test/WelfareAudit-TestResult.json
+          if-no-files-found: warn
+      - name: Upload verified local test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-compatibility-test
+          path: |
+            local-test/app/**
+            local-test/Start-Test.cmd
+            local-test/LocalCompatibility.ps1
+            local-test/Run-LocalTest.ps1
+          retention-days: 14
       - name: Upload tested preview executable
         uses: actions/upload-artifact@v4
         with:
