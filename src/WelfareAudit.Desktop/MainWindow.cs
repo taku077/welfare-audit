@@ -11,7 +11,8 @@ namespace WelfareAudit.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private readonly Store store;
+    private Store store;
+    private readonly string? locationPreference;
     private readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromMilliseconds(650)};
     private readonly StackPanel page=new();
     private readonly ScrollViewer scroll=new();
@@ -45,7 +46,9 @@ public sealed class MainWindow : Window
     {
         string? Arg(string name){int i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:null;}
         var defaultDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WelfareAudit","WpfPreview");
-        store=new Store(Arg("--data-dir")??defaultDir);
+        var explicitDir=Arg("--data-dir");
+        locationPreference=explicitDir is null?Path.Combine(Path.GetDirectoryName(defaultDir)!,"wpf-storage-location.txt"):null;
+        store=new Store(explicitDir??Store.ResolveFolder(defaultDir,locationPreference));
         month=DateOnly.FromDateTime(DateTime.Today);
         if(DateOnly.TryParseExact(Arg("--month")+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var d))month=d;
         month=new(month.Year,month.Month,1);
@@ -537,7 +540,58 @@ public sealed class MainWindow : Window
         b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
         b.Children.Add(T("以下は手入力モードの基準額（自動基準では使用しません）。",13,true));
         SettingField(b,"第1類","first");SettingField(b,"第2類","second");SettingField(b,"特例等の固定加算","special");MonthField(b,"対象月の冬季加算","winter");
-        var f=Card("保存先（試作専用）");f.Children.Add(T(store.Folder,13,false,muted));f.Children.Add(T("旧版とは別のJSONに保存。旧版データの自動移行は未対応。",13,false,muted));
+        var f=Card("保存先（試作専用）");var folderText=T(store.Folder,13,false,muted);folderText.TextWrapping=TextWrapping.Wrap;f.Children.Add(folderText);
+        f.Children.Add(T("移行・復元は別の新規フォルダーに作成します。元のデータは変更しません。",13,false,muted));
+        var actions=new WrapPanel{Margin=new(0,6,0,0)};
+        actions.Children.Add(Btn("保存先を変更","changeStorage",()=>StorageAction("copy")));
+        actions.Children.Add(Btn("既存の保存先を開く","openStorage",()=>StorageAction("open")));
+        actions.Children.Add(Btn("旧版データを取り込む","importStorage",()=>StorageAction("import")));
+        actions.Children.Add(Btn("バックアップから復元","restoreStorage",()=>StorageAction("restore")));
+        f.Children.Add(actions);
+    }
+    private string? ChooseFolder(string caption)
+    {
+        var dialog=new Microsoft.Win32.OpenFolderDialog{Title=caption,Multiselect=false};
+        if(Directory.Exists(store.Folder))dialog.InitialDirectory=store.Folder;
+        return dialog.ShowDialog(this)==true?dialog.FolderName:null;
+    }
+    private void StorageAction(string action)
+    {
+        try
+        {
+            string? source=action is "import" or "open"?ChooseFolder(action=="import"?"旧版の保存フォルダーを選択":"新版の保存フォルダーを選択"):store.Folder;
+            if(source is null)return;
+            if(action=="open"&&Path.GetFullPath(source).Equals(Path.GetFullPath(store.Folder),StringComparison.OrdinalIgnoreCase))return;
+            string destination=source;
+            if(action!="open")
+            {
+                string? parent=ChooseFolder("新しい保存フォルダーを作成する場所を選択");
+                if(parent is null)return;
+                destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action=="restore"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
+            }
+            string operation=action=="import"?"旧版データの取り込み":action=="restore"?"直前の保存バックアップからの復元":action=="copy"?"現在のデータを新しい保存先へコピー":"既存の保存データを開く";
+            string note=action=="restore"?"\n復元時点より後の変更は復元先に反映されません。":action=="import"?"\n旧版の計算基準を再現する移行候補です。移行報告の警告と金額を確認してください。":"";
+            if(MessageBox.Show(this,operation+"\n\n保存先："+destination+"\n\n現在のデータを残したまま保存先を切り替えます。"+note+"\n実行しますか？","保存先の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            timer.Stop();
+            if(!Save())return;
+            // Save() is a no-op for clean data. Copy handles a never-saved store.
+            switch(action)
+            {
+                case "copy":store.CopyToNewFolder(destination);break;
+                case "import":LegacyImport.CreateCandidate(source,destination);break;
+                case "restore":Store.RestoreBackupCandidate(source,destination);break;
+                case "open":if(!File.Exists(Path.Combine(destination,"preview-state.json")))throw new IOException("新版の保存ファイルが見つかりません。");break;
+                default:throw new InvalidOperationException("未対応の操作です。");
+            }
+            var next=new Store(destination);
+            if(locationPreference is not null)Store.RememberFolder(locationPreference,destination);
+            store=next;dirty=false;lastError="";
+            Render();
+            status.Text="保存先を切り替えました";
+            savedMessage.Text="保存先："+store.Folder;savedMessage.Foreground=muted;
+            if(action=="import")MessageBox.Show(this,"移行候補を開きました。元のファイルは保全されています。\n移行報告：\n"+Path.Combine(destination,"migration-report.json"),"取り込み完了",MessageBoxButton.OK,MessageBoxImage.Information);
+        }
+        catch(Exception ex){MessageBox.Show(this,ex.Message,"保存先を変更できませんでした",MessageBoxButton.OK,MessageBoxImage.Error);}
     }
     private bool Save()
     {
