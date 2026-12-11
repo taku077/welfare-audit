@@ -16,8 +16,10 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
 New-Item -ItemType Directory -Force artifacts | Out-Null
 $script:p=$null; $script:w=$null
-function Start-App([string]$Month='2032-03') {
-  $script:p=Start-Process $Exe -ArgumentList @('--data-dir',('"{0}"' -f $data),'--month',$Month) -PassThru
+function Start-App([string]$Month='2032-03',[string]$Preference='') {
+  $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
+  if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
+  $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
   for($i=0;$i -lt 60;$i++){
     $script:w=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
@@ -48,6 +50,36 @@ function Find([string]$id){
 function Click([string]$id){
   (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 300
+}
+function Wait-Dialog([string]$name){
+  $c=[System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$script:p.Id),
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))
+  for($i=0;$i -lt 40;$i++){
+    $d=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$c)
+    if(!$d){$d=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)}
+    if($d){return $d}
+    Start-Sleep -Milliseconds 200
+  }
+  throw "Dialog not found: $name"
+}
+function Dialog-Button($dialog,[string]$id){
+  $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+  $button=$dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$c)
+  if(!$button){throw "Dialog button not found: $id"}
+  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep -Milliseconds 350
+}
+function Choose-NativeFolder([string]$title,[string]$path){
+  $dialog=Wait-Dialog $title
+  $null=[DesktopPlacement]::SetForegroundWindow([IntPtr]$dialog.Current.NativeWindowHandle)
+  # Navigate using the standard address bar, not language-dependent labels.
+  [System.Windows.Forms.SendKeys]::SendWait('%d')
+  [System.Windows.Forms.Clipboard]::SetText($path)
+  [System.Windows.Forms.SendKeys]::SendWait('^v')
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Start-Sleep -Milliseconds 600
+  Dialog-Button $dialog '1'
 }
 function Set-Field([string]$id,[string]$value){
   $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -332,7 +364,40 @@ try{
   Assert-Field 'notice' '95610'
   Assert-Text 'sTotal' '95,700 円'
   Stop-App
-  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import and screenshots'
+  # Actual settings-page interaction and persistence after restart, not CLI import.
+  $data=Join-Path $env:RUNNER_TEMP ('welfare-gui-'+[Guid]::NewGuid())
+  $parent=Join-Path $env:RUNNER_TEMP ('welfare-gui-target-'+[Guid]::NewGuid())
+  $pref=Join-Path $env:RUNNER_TEMP ('welfare-gui-pref-'+[Guid]::NewGuid()+'.txt')
+  New-Item -ItemType Directory $parent | Out-Null
+  Start-App '2032-03' $pref
+  Set-Field 'notice' '34567'
+  Click 'save'
+  $sourceHash=(Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash
+  Click 'nav3'
+  Click 'changeStorage'
+  $cancel=Wait-Dialog '新しい保存フォルダーを作成する場所を選択'
+  Dialog-Button $cancel '2'
+  if(Test-Path $pref){throw 'Cancelled folder choice changed preference'}
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Cancelled choice changed saved data'}
+  Click 'changeStorage'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $parent
+  $confirm=Wait-Dialog '保存先の確認'
+  Dialog-Button $confirm '6'
+  for($i=0;$i -lt 40 -and !(Test-Path $pref);$i++){Start-Sleep -Milliseconds 250}
+  if(!(Test-Path $pref)){throw 'GUI did not persist storage preference'}
+  $chosen=[IO.File]::ReadAllText($pref)
+  if((Split-Path -Parent $chosen) -ne $parent){throw "Wrong selected folder: $chosen"}
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'GUI changed original state'}
+  Click 'nav1'
+  Assert-Field 'notice' '34567'
+  Set-Field 'notice' '45678'
+  Click 'save'
+  Stop-App
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '45678'
+  Stop-App
+  if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Restart changed original state'}
+  Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import, backup recovery and GUI folder switching'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
