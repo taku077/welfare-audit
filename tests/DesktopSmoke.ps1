@@ -245,6 +245,10 @@ try{
   Set-Field 'sfGross' '0'
   Set-Field 'sAdjOverride' '0'
   Assert-Text 'sMin' '110,000 円'
+  Set-Field 'saGross' '20000'
+  Set-Field 'saBasic' '15600'
+  Set-Field 'saTransit' '0'
+  Assert-Text 'sNew' '104,600 円'
   Click 'monthPrev'
   Assert-Text 'sMin' '109,000 円'
   Click 'nav3'
@@ -254,6 +258,7 @@ try{
   Assert-Text 'sMin' '108,000 円'
   Click 'monthNext'
   Assert-Text 'sMin' '110,000 円'
+  Assert-Text 'sNew' '103,600 円'
   Stop-App
   Start-App '2026-12'
   Assert-Text 'sMin' '108,000 円'
