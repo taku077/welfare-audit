@@ -134,6 +134,19 @@ public sealed class MainWindow : Window
     private void Out(Panel p,string id,int size=16,bool bold=true,TextAlignment align=TextAlignment.Right)
     {var t=T("未確定",size,bold);t.TextAlignment=align;t.Margin=new(0,5,0,5);AutomationProperties.SetAutomationId(t,id);outputs[id]=t;p.Children.Add(t);}
     private void Show(string id,string value){if(outputs.TryGetValue(id,out var t)){t.Text=value;t.Foreground=id is "postDiff" or "totalDiff"?value.Contains("（一致）")?success:value.Contains("（不一致）")?danger:muted:ink;}}
+    // Approved reference: formula label in light gray, arithmetic in black, result bold;
+    // only a negative settlement result is red. This is presentation only.
+    private void ShowFormula(string id,string label,string value,bool negative=false)
+    {
+        if(!outputs.TryGetValue(id,out var t))return;
+        t.Inlines.Clear();t.Foreground=ink;t.FontWeight=FontWeights.Normal;
+        t.Inlines.Add(new System.Windows.Documents.Run(" "+label+" "){Background=B("#F4F4F5"),FontSize=12});
+        t.Inlines.Add(new System.Windows.Documents.Run("  "));
+        int eq=value.LastIndexOf("＝",StringComparison.Ordinal);
+        if(eq<0){t.Inlines.Add(new System.Windows.Documents.Run(value));return;}
+        t.Inlines.Add(new System.Windows.Documents.Run(value[..(eq+1)]+" "));
+        t.Inlines.Add(new System.Windows.Documents.Run(value[(eq+1)..].Trim()){FontWeight=FontWeights.Bold,Foreground=negative?danger:ink});
+    }
     private TextBox Input(string id,string initial,Action<string> write,bool number=true)
     {
         var box=new TextBox{Text=initial,TextAlignment=number?TextAlignment.Right:TextAlignment.Left,Margin=new(0,4,0,4)};
@@ -366,11 +379,12 @@ public sealed class MainWindow : Window
             var parts=$" − {(insurance??0):N0}"+(actual&&(V(prefix+"Expense")??0)!=0?$" − {V(prefix+"Expense"):N0}":"");
             return $"計算式  {gross:N0} − {(transit??0):N0} − {r.Basic:N0}"+parts+" ＝ "+Money(r.Amount);
         }
-        Show("forecastFormula",Formula("sf",false,sf));
+        var forecastText=Formula("sf",false,sf);
+        ShowFormula("forecastFormula","計算式",forecastText.StartsWith("計算式")?forecastText[3..].TrimStart():forecastText);
         Show("actualAmount","実績収入認定額  "+Money(sa.Amount));
-        Show("actualFormula",Formula("sa",true,sa));
-        Show("settlementFormula","精算式  "+Money(selfSet?.After)+" − "+Money(selfSet?.Before)+" ＝ "+Money(selfSet?.Adjustment));
-        if(outputs.TryGetValue("settlementFormula",out var settlementText))settlementText.Foreground=selfSet?.Adjustment<0?danger:ink;
+        var actualText=Formula("sa",true,sa);
+        ShowFormula("actualFormula","計算式",actualText.StartsWith("計算式")?actualText[3..].TrimStart():actualText);
+        ShowFormula("settlementFormula","精算式",Money(selfSet?.After)+" − "+Money(selfSet?.Before)+" ＝ "+Money(selfSet?.Adjustment),selfSet?.Adjustment<0);
         Show("sMin",Money(Minimum(month)));Show("sAdj",sAdj is null?"未確定（暫定0円）":Money(sAdj));
         Show("oEstimate",Money(of.Amount));Show("sEstimate",Money(sf.Amount));Show("oBefore",Money(official?.BeforeSettlement));Show("sBefore",Money(self?.BeforeSettlement));
         Show("sAfter",Money(self?.AfterSettlement));Show("oComputed",Money(official?.Total));Show("sComputed",Money(self?.Total));
