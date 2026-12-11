@@ -136,21 +136,12 @@ public sealed class MainWindow : Window
     }
     private static Rect InkBounds(TextBlock text)
     {
-        // Drawing.Bounds contains conservative raster padding. Use the
-        // actual glyph outlines (including their baseline origins) instead.
-        static Rect GlyphBounds(Drawing drawing)
-        {
-            if(drawing is GlyphRunDrawing run)return run.GlyphRun.BuildGeometry().Bounds;
-            if(drawing is DrawingGroup group)
-            {
-                Rect result=Rect.Empty;
-                foreach(var child in group.Children)result.Union(GlyphBounds(child));
-                return result.IsEmpty?result:group.Transform.TransformBounds(result);
-            }
-            return Rect.Empty;
-        }
+        // Retain the proven drawing-bounds approach. The real screenshot
+        // showed two physical pixels of conservative padding on each edge.
         var drawing=VisualTreeHelper.GetDrawing(text);
-        return drawing is null?Rect.Empty:GlyphBounds(drawing);
+        if(drawing is not null&&!drawing.Bounds.IsEmpty&&drawing.Bounds.Height>0)return drawing.Bounds;
+        var bounds=VisualTreeHelper.GetDescendantBounds(text);
+        return !bounds.IsEmpty&&bounds.Height>0?bounds:Rect.Empty;
     }
     private void AlignPeriodOutlines(StackPanel row)
     {
@@ -158,13 +149,8 @@ public sealed class MainWindow : Window
         var bounds=InkBounds(monthLabel);
         if(bounds.IsEmpty)return;
         var dateInk=monthLabel.TransformToAncestor(row).TransformBounds(bounds);
-        // Snap both edges to physical pixels, not just the total height.
-        double dpi=VisualTreeHelper.GetDpi(row).DpiScaleY;
-        double rowY=row.PointToScreen(new Point(0,0)).Y;
-        double top=(Math.Floor(rowY+dateInk.Top*dpi)-rowY)/dpi;
-        double bottom=(Math.Ceiling(rowY+dateInk.Bottom*dpi)-rowY)/dpi;
-        double center=(top+bottom)/2;
-        double height=bottom-top;
+        double center=(dateInk.Top+dateInk.Bottom)/2;
+        double height=dateInk.Height-4/VisualTreeHelper.GetDpi(row).DpiScaleY;
         if(height<6||height>30)return;
         foreach(var (host,outline,label) in periodVisuals)
         {
