@@ -13,7 +13,10 @@ Eq(15199L,Audit.BasicDeductionLegacy(15199)); Eq(15200L,Audit.BasicDeductionLega
 Eq(15600L,Audit.BasicDeductionLegacy(19000)); Eq(16000L,Audit.BasicDeductionLegacy(23000));
 Eq<long?>(null,Audit.Recognize(new(null),false).Amount);
 Eq<long?>(0,Audit.Recognize(new(0),false).Amount);
-Eq<long?>(6700,Audit.Recognize(new(24000,1300,16000,700,300),false).Amount);
+// The municipal forecast form explicitly subtracts item ④ employment insurance; other expenses remain actual-only.
+Eq<long?>(6700,Audit.Recognize(new(24000,1300,16000),false).Amount);
+Eq<long?>(6700,Audit.Recognize(new(24000,1300,16000,0,300),false).Amount);
+Eq<long?>(6000,Audit.Recognize(new(24000,1300,16000,700,300),false).Amount);
 Eq<long?>(5700,Audit.Recognize(new(24000,1300,16000,700,300),true).Amount);
 Eq<long?>(123,Audit.Recognize(new(null,RecognitionOverride:123),false).Amount);
 Eq<Audit.Settlement?>(null,Audit.Reconcile(null,17000,18000));
