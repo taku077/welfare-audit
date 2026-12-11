@@ -263,8 +263,18 @@ public sealed class MainWindow : Window
     {
         var choices=new WrapPanel{Margin=new(0,0,0,14)};string[] texts={"当月チェックリスト","見込み報告一覧","給与明細報告一覧"};
         for(int i=0;i<texts.Length;i++){int ix=i;var b=Btn(texts[i],"reportTab"+i,()=>{sub=ix;Render();});if(i==sub){b.Background=ink;b.Foreground=white;}choices.Children.Add(b);}page.Children.Add(choices);
+        if(sub!=0)
+        {
+            var h=new DockPanel{Margin=new(0,0,0,12)};
+            var heading=new StackPanel();
+            heading.Children.Add(T(sub==1?"見込み報告一覧":"給与明細報告一覧",25,true));
+            heading.Children.Add(T($"{month.Year}年の報告履歴と翌月の予定",13,false,muted));
+            h.Children.Add(heading);page.Children.Add(h);
+            var workerLine=T("担当ケースワーカー： "+(S("worker")==""?"未設定":S("worker")),14,true);
+            workerLine.Margin=new(0,0,0,10);page.Children.Add(workerLine);
+            ReportList(sub==1);return;
+        }
         var worker=Card("担当ケースワーカー");SettingField(worker,"現在の担当者（変更まで保存）","worker",false);
-        if(sub!=0){ReportList(sub==1);return;}
         foreach(bool forecast in new[]{false,true})
         {
             string p=forecast?"f":"a";var work=month.AddMonths(forecast?-1:-2);var pay=month.AddMonths(forecast?0:-1);
@@ -292,18 +302,28 @@ public sealed class MainWindow : Window
         foreach(bool done in new[]{false,true})
         {
             var items=dates.Where(d=>(M(p+"Done",d)=="1")==done).OrderByDescending(d=>done?d:DateOnly.MaxValue.AddDays(-d.DayNumber)).ToList();
-            var card=Card((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）");
+            var card=Card("");
+            var caption=T((done?"✓ 報告済み":"○ 今後の報告予定")+$"（{items.Count}件）",18,true,done?B("#166534"):B("#92400E"));
+            card.Children.Add(new Border{Background=done?B("#F0F7EE"):B("#FFF7ED"),CornerRadius=new(6),Padding=new(10,6,10,6),Child=caption});
+            var header=GridCols(1.05,1.55,1.15,1.2,.8);int col=0;
+            foreach(var s in new[]{"報告日・状況","勤務月・給与支払月",forecast?"見込み額":"給与額","支給反映月","操作"})
+                Put(header,T(s,12,false,muted),col++);
+            header.Margin=new(0,9,0,5);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
-                var row=GridCols(.95,1.45,1,1.05);row.Margin=new(0,8,0,8);
+                var row=GridCols(1.05,1.55,1.15,1.2,.8);row.Margin=new(0,8,0,8);
                 var a=new StackPanel();a.Children.Add(T(M(p+(done?"Date":"Plan"),d) is string date&&date!=""?date:"日付未定",14,true));
                 a.Children.Add(T(done?"✓ 報告済み":"○ 報告予定",12,true,done?B("#167044"):B("#94621C")));
                 var b=new StackPanel();b.Children.Add(T(YM(d.AddMonths(forecast?-1:-2))+"勤務分",16,true));b.Children.Add(T(Pay(d.AddMonths(forecast?0:-1)),14,false,muted));
                 var c=new StackPanel();c.Children.Add(T(forecast?"見込み額":"給与額",12,false,muted));
                 string amount;try{amount=Money(N(M(p+"Gross",d)));}catch(FormatException){amount="入力確認";}
-                c.Children.Add(T(amount,22,true));c.Children.Add(T("通勤 "+(M(p+"Trips",d)==""?"未定":M(p+"Trips",d)+"回"),12,false,muted));
-                var e=new StackPanel();e.Children.Add(T(YM(d.AddMonths(1))+"支給分",15,true));e.Children.Add(Btn("編集","edit"+p+Key(d),()=>{if(Save()){month=d;sub=0;Render();}}));
-                Put(row,a,0);Put(row,b,1);Put(row,c,2);Put(row,e,3);card.Children.Add(row);card.Children.Add(new Border{Height=1,Background=line});
+                c.Children.Add(T(amount,22,true));
+                var trips=M(p+"Trips",d);var transit=M(p+"Transit",d);
+                c.Children.Add(T("通勤 "+(trips==""?"未定":trips+"回")+(transit==""?"":" ／ "+transit+"円"),12,false,muted));
+                var e=new StackPanel();e.Children.Add(T(YM(d.AddMonths(1))+"支給分",14,true,B("#1D4E89")));
+                var workerName=M(p+"Worker",d);if(workerName!="")e.Children.Add(T(workerName,12,false,muted));
+                var ops=new StackPanel{Margin=new(5,0,0,0)};ops.Children.Add(Btn("編集","edit"+p+Key(d),()=>{if(Save()){month=d;sub=0;Render();}}));
+                Put(row,a,0);Put(row,b,1);Put(row,c,2);Put(row,e,3);Put(row,ops,4);card.Children.Add(row);card.Children.Add(new Border{Height=1,Background=line});
             }
             if(items.Count==0)card.Children.Add(T("記録はありません",14,false,muted));
         }
