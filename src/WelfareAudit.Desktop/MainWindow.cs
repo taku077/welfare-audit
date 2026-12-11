@@ -126,6 +126,7 @@ public sealed class MainWindow : Window
         var outline=new Border{Height=15,CornerRadius=new(7.5),BorderBrush=line,
             BorderThickness=new(1),Background=white,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
         var label=(TextBlock)button.Content;
+        button.Content=null; // Detach from the previous logical parent before reparenting.
         label.FontSize=10.5;label.TextWrapping=TextWrapping.NoWrap;
         label.Margin=new(10,0,10,0);label.HorizontalAlignment=HorizontalAlignment.Center;
         label.VerticalAlignment=VerticalAlignment.Center;label.IsHitTestVisible=false;
@@ -144,7 +145,7 @@ public sealed class MainWindow : Window
     }
     private void AlignPeriodOutlines(StackPanel row)
     {
-        if(!monthLabel.IsLoaded||monthLabel.ActualHeight<=0||row.ActualHeight<=0)return;
+        if(!monthLabel.IsLoaded||monthLabel.ActualHeight<=0||row.ActualHeight<=0||!row.IsAncestorOf(monthLabel))return;
         var bounds=InkBounds(monthLabel);
         if(bounds.IsEmpty)return;
         var dateInk=monthLabel.TransformToAncestor(row).TransformBounds(bounds);
@@ -153,7 +154,7 @@ public sealed class MainWindow : Window
         if(height<6||height>30)return;
         foreach(var (host,outline,label) in periodVisuals)
         {
-            if(host.ActualHeight<=0||label.ActualHeight<=0)continue;
+            if(host.ActualHeight<=0||label.ActualHeight<=0||!row.IsAncestorOf(host))continue;
             var hostOrigin=host.TransformToAncestor(row).Transform(new Point(0,0));
             double offset=center-hostOrigin.Y-host.ActualHeight/2;
             if(Math.Abs(outline.Height-height)>.05){outline.Height=height;outline.CornerRadius=new(height/2);}
