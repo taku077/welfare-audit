@@ -26,6 +26,33 @@ public sealed class Store
             : new LocalState();
         if(State.Schema!=1 || State.Settings is null || State.Months is null || State.History is null || State.RateSnapshots is null || State.RateDefaultsMonth is null) throw new InvalidDataException("未対応の保存形式です。元のファイルは変更していません。");
     }
+    public static string ResolveFolder(string defaultFolder,string? preferenceFile)
+    {
+        if(preferenceFile is null||!File.Exists(preferenceFile))return defaultFolder;
+        var selected=File.ReadAllText(preferenceFile).Trim();
+        if(!Path.IsPathFullyQualified(selected)||!File.Exists(Path.Combine(selected,"preview-state.json")))
+            throw new InvalidDataException("設定された保存先にアクセスできません。元のデータを保護するため起動を中止します。保存先を確認してください。");
+        return selected;
+    }
+    public static void RememberFolder(string preferenceFile,string folder)
+    {
+        folder=Path.GetFullPath(folder);
+        if(!File.Exists(Path.Combine(folder,"preview-state.json")))throw new IOException("保存データがありません。");
+        _=new Store(folder);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(preferenceFile))!);
+        string temp=preferenceFile+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                using(var writer=new StreamWriter(stream,new System.Text.UTF8Encoding(false),1024,true)){writer.Write(folder);writer.Flush();}
+                stream.Flush(true);
+            }
+            if(File.Exists(preferenceFile))File.Replace(temp,preferenceFile,preferenceFile+".bak");
+            else File.Move(temp,preferenceFile);
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     public string Get(string month,string field) => State.Months.TryGetValue(month,out var data)&&data.TryGetValue(field,out var s)?s:"";
     public void Set(string month,string field,string value)
     {
