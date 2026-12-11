@@ -244,6 +244,39 @@ try
     empty.CopyToNewFolder(emptyCopy);
     Eq(true,File.Exists(Path.Combine(emptyCopy,"preview-state.json")));
     Eq(false,Directory.Exists(empty.Folder));
+    // The original backup filename encodes its benefit month, not its report month.
+    var monthBackup=Path.Combine(source,"Backup","20261201-v02-2026-12.dat");
+    var monthRecovery=Path.Combine(migrationRoot,"month-recovered");
+    imported.Set("2026-12","sfGross","99999");
+    imported.Set("2026-12","sfInsurance","888");
+    imported.Set("2026-11","fGross","28000");
+    imported.Set("2026-12","fGross","29000"); // January's report must survive.
+    imported.Set("2027-01","notice","654321");
+    imported.Save();
+    byte[] priorMonthState=File.ReadAllBytes(livePath);
+    WelfareAudit.Desktop.LegacyImport.RestoreMonthCandidate(imported,monthBackup,"2026-12",monthRecovery);
+    var monthRestored=new WelfareAudit.Desktop.Store(monthRecovery);
+    Eq("100000",monthRestored.Get("2026-12","notice"));
+    Eq("",monthRestored.Get("2026-12","sfGross"));
+    Eq("",monthRestored.Get("2026-12","sfInsurance"));
+    Eq("25000",monthRestored.Get("2026-11","fGross"));
+    Eq("29000",monthRestored.Get("2026-12","fGross"));
+    Eq("654321",monthRestored.Get("2027-01","notice"));
+    Eq("31000",monthRestored.SettingForMonth("2027-01","rent"));
+    Eq("30000",monthRestored.SettingForMonth("2026-12","rent"));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(Path.Combine(monthRecovery,"preview-state.json.bak"))));
+    Eq(true,dec.SequenceEqual(File.ReadAllBytes(monthBackup)));
+    var archivedMonth=Directory.EnumerateFiles(Path.Combine(monthRecovery,"RecoveryOriginals"),Path.GetFileName(monthBackup),SearchOption.AllDirectories).Single();
+    Eq(true,dec.SequenceEqual(File.ReadAllBytes(archivedMonth)));
+    Eq(true,monthRestored.State.History.Any(x=>x.Description.Contains("旧版月別バックアップ")));
+    Eq(2,monthRestored.State.History.Count(x=>x.Timestamp.StartsWith("旧版 ")));
+    var wrongMonth=Path.Combine(migrationRoot,"wrong-month");
+    Reject(()=>WelfareAudit.Desktop.LegacyImport.RestoreMonthCandidate(imported,monthBackup,"2027-01",wrongMonth));
+    Eq(false,Directory.Exists(wrongMonth));
+    RejectIo(()=>WelfareAudit.Desktop.LegacyImport.RestoreMonthCandidate(imported,monthBackup,"2026-12",monthRecovery));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
+
 
 }
 finally{Directory.Delete(migrationRoot,true);}
