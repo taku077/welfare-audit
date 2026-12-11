@@ -26,6 +26,7 @@ public sealed class MainWindow : Window
     private readonly Border toast=new(){Visibility=Visibility.Collapsed};
     private readonly TextBlock toastDetail=new();
     private readonly TextBlock monthLabel=new();
+    private readonly List<(Grid Host,Border Outline,TextBlock Label)> periodVisuals=new();
     private int reportFilter=0;
     private int reportYearRange=0;
     private readonly Dictionary<string,TextBlock> outputs=new();
@@ -82,6 +83,8 @@ public sealed class MainWindow : Window
         monthLabel.FontSize=15;monthLabel.FontWeight=FontWeights.Bold;monthLabel.Margin=new(8,0,14,0);monthLabel.VerticalAlignment=VerticalAlignment.Center;months.Children.Add(monthLabel);
         months.Children.Add(PeriodButton("翌月 ›","monthNext",()=>Move(1)));
         months.Children.Add(PeriodButton("翌年","yearNext",()=>Move(12)));
+        months.LayoutUpdated+=(_,_)=>AlignPeriodOutlines(months);
+        Loaded+=(_,_)=>Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>AlignPeriodOutlines(months)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
         title.FontSize=25;title.FontWeight=FontWeights.Bold;bar.Children.Add(title);header.Children.Add(bar);
         status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・限定基準／旧版の保存先は変更しません";header.Children.Add(status);
@@ -110,16 +113,64 @@ public sealed class MainWindow : Window
         Render();
     }
     private TextBlock T(string text,int size=14,bool bold=false,Brush? brush=null)=>new(){Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=brush??ink,VerticalAlignment=VerticalAlignment.Center};
-    private FrameworkElement PeriodButton(string text,string id,Action action)
+    private Button PeriodButton(string text,string id,Action action)
     {
         var button=Btn(text,id,action);
+        // Keep the real hit target and existing spacing; draw only the outline
+        // at the date's actual ink height. Font size is independent of outline.
         button.Style=(Style)FindResource("PeriodNavigationButton");
-        // Reference crop: the visible date glyphs are approximately 13 pixels high
-        // at the 100% capture scale. Scale the complete approved button uniformly,
-        // not its font or corner radius independently. Preserve external spacing.
-        var margin=button.Margin;button.Margin=new Thickness(0);
-        return new Viewbox{Child=button,Height=13,Stretch=Stretch.Uniform,
-            StretchDirection=StretchDirection.DownOnly,VerticalAlignment=VerticalAlignment.Center,Margin=margin};
+        button.Background=Brushes.Transparent;button.BorderThickness=new(0);
+        button.Padding=new(0);button.MinHeight=34;
+        button.VerticalAlignment=VerticalAlignment.Center;
+        var host=new Grid{Height=34,Background=Brushes.Transparent};
+        var outline=new Border{Height=15,CornerRadius=new(7.5),BorderBrush=line,
+            BorderThickness=new(1),Background=white,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+        var label=(TextBlock)button.Content;
+        label.FontSize=10.5;label.TextWrapping=TextWrapping.NoWrap;
+        label.Margin=new(10,0,10,0);label.HorizontalAlignment=HorizontalAlignment.Center;
+        label.VerticalAlignment=VerticalAlignment.Center;label.IsHitTestVisible=false;
+        host.Children.Add(outline);host.Children.Add(label);button.Content=host;
+        periodVisuals.Add((host,outline,label));
+        return button;
+    }
+    private static Rect InkBounds(TextBlock text)
+    {
+        // Use the actual drawing, not the TextBlock's line box or font size.
+        var drawing=VisualTreeHelper.GetDrawing(text);
+        if(drawing is not null&&!drawing.Bounds.IsEmpty&&drawing.Bounds.Height>0)return drawing.Bounds;
+        var bounds=VisualTreeHelper.GetDescendantBounds(text);
+        if(!bounds.IsEmpty&&bounds.Height>0)return bounds;
+        return Rect.Empty;
+    }
+    private void AlignPeriodOutlines(StackPanel row)
+    {
+        if(!monthLabel.IsLoaded||monthLabel.ActualHeight<=0||row.ActualHeight<=0)return;
+        var bounds=InkBounds(monthLabel);
+        if(bounds.IsEmpty)return;
+        var dateInk=monthLabel.TransformToAncestor(row).TransformBounds(bounds);
+        double center=(dateInk.Top+dateInk.Bottom)/2;
+        double height=dateInk.Height;
+        if(height<6||height>30)return;
+        foreach(var (host,outline,label) in periodVisuals)
+        {
+            if(host.ActualHeight<=0||label.ActualHeight<=0)continue;
+            var hostOrigin=host.TransformToAncestor(row).Transform(new Point(0,0));
+            double offset=center-hostOrigin.Y-host.ActualHeight/2;
+            if(Math.Abs(outline.Height-height)>.05){outline.Height=height;outline.CornerRadius=new(height/2);}
+            if(outline.RenderTransform is not TranslateTransform ot||Math.Abs(ot.Y-offset)>.05)
+                outline.RenderTransform=new TranslateTransform(0,offset);
+            var labelInk=InkBounds(label);
+            if(labelInk.IsEmpty)continue;
+            // Only reduce the button's own font if its visible ink cannot fit
+            // inside the measured outline, leaving one pixel of breathing room.
+            if(labelInk.Height>height-2&&label.FontSize>7){
+                double size=Math.Max(7,label.FontSize*(height-2)/labelInk.Height);
+                if(label.FontSize-size>.05){label.FontSize=size;continue;}
+            }
+            double labelOffset=offset+label.ActualHeight/2-(labelInk.Top+labelInk.Bottom)/2;
+            if(label.RenderTransform is not TranslateTransform lt||Math.Abs(lt.Y-labelOffset)>.05)
+                label.RenderTransform=new TranslateTransform(0,labelOffset);
+        }
     }
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
     private Button DetailJump(string id,Action action)
