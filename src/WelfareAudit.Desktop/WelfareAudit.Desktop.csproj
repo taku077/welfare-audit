@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>0.21.0-preview.1</Version>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../WelfareAudit.Core/WelfareAudit.Core.csproj" /></ItemGroup>
+</Project>
