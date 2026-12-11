@@ -103,8 +103,18 @@ try{
   Set-Field 'sfGross' '24000'
   Set-Field 'sfTransit' '1300'
   Set-Field 'sfBasic' '16000'
+  Set-Field 'saGross' '25900'
+  Set-Field 'saTransit' '1300'
+  Set-Field 'saBasic' '16000'
+  Set-Field 'sPrevMin' '121000'
+  Set-Field 'sPrevEstimate' '6700'
   Set-Field 'sAdjOverride' '-1900'
   Set-Field 'oAdj' '-1900'
+  Set-Field 'oOther' '0'
+  Set-Field 'sOther' '0'
+  Set-Field 'oPostRecorded' '112400'
+  Set-Field 'oExtra' '0'
+  Set-Field 'sExtra' '0'
   Set-Field 'oTerm' '12300'
   Set-Field 'sTerm' '12300'
   Set-Field 'notice' '124700'
@@ -114,6 +124,14 @@ try{
   Click 'nav1'
   Assert-Text 'overallVerdict' '一致'
   Assert-Text 'overallDiff' '差額：0 円'
+  Assert-Text 'sSettlement' '-1,900 円'
+  Assert-Text 'actualAmount' '実績収入認定額  8,600 円'
+  foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','oComputed','sComputed','settlementFormula','overallVerdict')){
+    $el=Find $id
+    if($el.Current.IsOffscreen){throw "Required overview element not visible: $id"}
+    $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
+    if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
+  }
   Capture 'monthly'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
