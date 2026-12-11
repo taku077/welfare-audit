@@ -47,8 +47,11 @@ public sealed class MainWindow : Window
         string? Arg(string name){int i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:null;}
         var defaultDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WelfareAudit","WpfPreview");
         var explicitDir=Arg("--data-dir");
-        locationPreference=explicitDir is null?Path.Combine(Path.GetDirectoryName(defaultDir)!,"wpf-storage-location.txt"):null;
-        store=new Store(explicitDir??Store.ResolveFolder(defaultDir,locationPreference));
+        // Explicit preference path is used by isolated Windows integration tests.
+        // Ordinary --data-dir never changes the normal startup preference.
+        var isolatedPreference=explicitDir is not null?Arg("--storage-preference"):null;
+        locationPreference=isolatedPreference??(explicitDir is null?Path.Combine(Path.GetDirectoryName(defaultDir)!,"wpf-storage-location.txt"):null);
+        store=new Store(Store.ResolveFolder(explicitDir??defaultDir,locationPreference));
         month=DateOnly.FromDateTime(DateTime.Today);
         if(DateOnly.TryParseExact(Arg("--month")+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var d))month=d;
         month=new(month.Year,month.Month,1);
@@ -557,8 +560,16 @@ public sealed class MainWindow : Window
     }
     private void StorageAction(string action)
     {
+        // A modal file dialog has a nested dispatcher loop: stop autosave
+        // before selecting a folder so the selected backup cannot rotate.
+        timer.Stop();
         try
         {
+            if(action=="restore"&&dirty)
+            {
+                MessageBox.Show(this,"未保存の変更があります。復元は中止しました。保存すると復元対象のバックアップも更新されます。","復元前の確認",MessageBoxButton.OK,MessageBoxImage.Warning);
+                return;
+            }
             string? source=action is "import" or "open"?ChooseFolder(action=="import"?"旧版の保存フォルダーを選択":"新版の保存フォルダーを選択"):store.Folder;
             if(source is null)return;
             if(action=="open"&&Path.GetFullPath(source).Equals(Path.GetFullPath(store.Folder),StringComparison.OrdinalIgnoreCase))return;
@@ -592,6 +603,7 @@ public sealed class MainWindow : Window
             if(action=="import")MessageBox.Show(this,"移行候補を開きました。元のファイルは保全されています。\n移行報告：\n"+Path.Combine(destination,"migration-report.json"),"取り込み完了",MessageBoxButton.OK,MessageBoxImage.Information);
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,"保存先を変更できませんでした",MessageBoxButton.OK,MessageBoxImage.Error);}
+        finally{if(dirty)timer.Start();}
     }
     private bool Save()
     {
