@@ -143,7 +143,7 @@ try{
   Set-Field 'special' '1000'
   Set-Field 'city' '架空市'
   Capture 'settings'
-  foreach($id in @('changeStorage','openStorage','importStorage','restoreStorage')){
+  foreach($id in @('changeStorage','openStorage','importStorage','restoreStorage','restoreLegacyMonth')){
     $el=Find $id
     if(!$el.Current.IsEnabled){throw "Storage action disabled: $id"}
     $null=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
