@@ -480,7 +480,11 @@ public sealed class MainWindow : Window
             card.Children.Add(caption);
             var header=GridCols(1,1.05,1.35,1.35,1.05,1.35,1.3,1.1,.55);int col=0;
             foreach(var label in new[]{"状況","報告日・予定日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
-                Put(header,T(label,12,false,muted),col++);
+            {
+                var heading=T(label,12,false,muted);
+                if(forecast&&label=="操作")heading.TextAlignment=TextAlignment.Center;
+                Put(header,heading,col++);
+            }
             header.Margin=new(0,9,0,5);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
