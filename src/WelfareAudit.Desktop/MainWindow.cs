@@ -90,7 +90,7 @@ public sealed class MainWindow : Window
         var overlay=new Grid();overlay.Children.Add(root);
         var toastBody=new DockPanel();
         var closeToast=Btn("×","closeToast",()=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;});
-        closeToast.Padding=new(6,2);closeToast.BorderBrush=white;DockPanel.SetDock(closeToast,Dock.Right);toastBody.Children.Add(closeToast);
+        closeToast.Padding=new(6,2,6,2);closeToast.BorderBrush=white;DockPanel.SetDock(closeToast,Dock.Right);toastBody.Children.Add(closeToast);
         var toastBadge=new Border{Width=26,Height=26,CornerRadius=new(13),Background=success,Margin=new(0,0,12,0),VerticalAlignment=VerticalAlignment.Center};
         toastBadge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=18,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(toastBadge,Dock.Left);toastBody.Children.Add(toastBadge);
@@ -184,7 +184,7 @@ public sealed class MainWindow : Window
                 p.Children.Add(T(j==0?"精算後支給額":"総支給額",13,true));
                 if(group==0&&j==1){
                     var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v));
-                    input.FontSize=24;input.FontWeight=FontWeights.Bold;input.MinHeight=34;input.Padding=new(4,1);p.Children.Add(input);
+                    input.FontSize=24;input.FontWeight=FontWeights.Bold;input.MinHeight=34;input.Padding=new(4,1,4,1);p.Children.Add(input);
                 }else Out(p,group==0?"oPost":j==0?"sPost":"sTotal",26,true,TextAlignment.Left);
                 Put(amounts,p,j);
             }
@@ -439,7 +439,7 @@ public sealed class MainWindow : Window
                 var workerName=M(p+"Worker",d);
                 Put(row,T(workerName==""?"未設定":workerName,13),7);
                 var edit=Btn("⋯","edit"+p+Key(d),()=>{if(Save()){month=d;sub=0;Render();}});
-                edit.Padding=new(3,3);AutomationProperties.SetName(edit,"編集");edit.ToolTip="編集";Put(row,edit,8);
+                edit.Padding=new(3);AutomationProperties.SetName(edit,"編集");edit.ToolTip="編集";Put(row,edit,8);
                 card.Children.Add(row);card.Children.Add(new Border{Height=1,Background=line});
             }
             if(items.Count==0)card.Children.Add(T("記録はありません",14,false,muted));
