@@ -34,6 +34,21 @@ Eq(new DateOnly(2031,12,1),m.Report); Eq(new DateOnly(2031,11,1),m.ForecastWork)
 Eq(new DateOnly(2031,12,31),m.ForecastPay); Eq(new DateOnly(2031,10,1),m.ActualWork);
 Eq(new DateOnly(2031,11,30),m.ActualPay);
 Eq(new DateOnly(2032,2,29),Audit.ReportMonths(new DateOnly(2032,3,1)).ForecastPay);
+// Rate-profile checks use artificial rent and dates, never actual user records.
+var winterProfile=Audit.SingleAdultGrade31VI(new DateOnly(2026,12,1),1,45,30000)!;
+Eq(41290L,winterProfile.First);Eq(27790L,winterProfile.Second);Eq(2500L,winterProfile.Special);
+Eq(0L,winterProfile.Transitional);Eq(2630L,winterProfile.Winter);Eq(11890L,winterProfile.Term);
+Eq(104210L,winterProfile.Minimum);
+Eq(101580L,Audit.SingleAdultGrade31VI(new DateOnly(2026,10,1),1,45,30000)!.Minimum);
+Eq(104210L,Audit.SingleAdultGrade31VI(new DateOnly(2026,11,1),1,45,30000)!.Minimum);
+Eq(104210L,Audit.SingleAdultGrade31VI(new DateOnly(2027,3,1),1,45,30000)!.Minimum);
+Eq(101580L,Audit.SingleAdultGrade31VI(new DateOnly(2027,4,1),1,45,30000)!.Minimum);
+Eq(0L,Audit.SingleAdultGrade31VI(new DateOnly(2027,9,1),1,45,30000)!.Term);
+Eq<Audit.VerifiedMinimum?>(null,Audit.SingleAdultGrade31VI(new DateOnly(2026,9,1),1,45,30000));
+Eq<Audit.VerifiedMinimum?>(null,Audit.SingleAdultGrade31VI(new DateOnly(2027,10,1),1,45,30000));
+Eq<Audit.VerifiedMinimum?>(null,Audit.SingleAdultGrade31VI(new DateOnly(2026,12,1),2,45,30000));
+Eq<Audit.VerifiedMinimum?>(null,Audit.SingleAdultGrade31VI(new DateOnly(2026,12,1),1,65,30000));
+Eq<Audit.VerifiedMinimum?>(null,Audit.SingleAdultGrade31VI(new DateOnly(2026,12,1),1,45,null));
 Eq(65,LegacyReader.FieldNames.Length);
 foreach(var (magic,count) in new[]{("WAV17",65),("WAV16",59),("WAV09",53),("WAV05",46),("WAV02",38)})
 {
