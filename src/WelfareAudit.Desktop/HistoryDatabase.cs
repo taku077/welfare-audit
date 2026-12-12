@@ -33,6 +33,8 @@ internal static class HistoryDatabase
             // Hold a read-only handle during migration to prevent concurrent writes on Windows.
             using var input=File.OpenRead(source);
             string sourceHash=Convert.ToHexString(SHA256.HashData(input));input.Position=0;
+            // JsonDocument's UTF-8 stream parser does not accept a BOM.
+            if(input.ReadByte()!=0xef||input.ReadByte()!=0xbb||input.ReadByte()!=0xbf)input.Position=0;
             using var document=JsonDocument.Parse(input);
             var root=document.RootElement;
             if(root.GetProperty("Schema").GetInt32()!=1)throw new InvalidDataException("Unsupported schema");
@@ -186,8 +188,48 @@ internal static class HistoryDatabase
     }
     public static void CopyDatabase(string source,string destination)
     {
-        using var from=Open(source);
+        if(File.Exists(destination)||Directory.Exists(destination))throw new IOException("バックアップ先が既に存在します。");
+        using var from=new SqliteConnection(new SqliteConnectionStringBuilder{
+            DataSource=source,Mode=SqliteOpenMode.ReadOnly,Pooling=false
+        }.ToString());
+        from.Open();
         using var to=Open(destination,true);
         from.BackupDatabase(to);
+        using var check=to.CreateCommand();check.CommandText="PRAGMA quick_check";
+        if((string?)check.ExecuteScalar()!="ok")throw new InvalidDataException("バックアップの整合性を確認できません。");
+    }
+
+    // Operate ONLY on an isolated copy. The full current database is archived
+    // separately by Store before restoring the previous state and history cutoff.
+    public static void RestorePrevious(string candidate)
+    {
+        using var db=Open(candidate);
+        using var tx=db.BeginTransaction();
+        using var cmd=db.CreateCommand();cmd.Transaction=tx;
+        cmd.CommandText="SELECT count(*) FROM sqlite_master WHERE type='table' AND name='previous_state'";
+        if(Convert.ToInt64(cmd.ExecuteScalar())!=1)throw new IOException("移行後の直前保存バックアップがありません。移行原本は保全されています。");
+        cmd.CommandText="SELECT payload,history_id FROM previous_state WHERE id=1";
+        string payload;long cutoff;
+        using(var reader=cmd.ExecuteReader()){
+            if(!reader.Read())throw new IOException("直前保存バックアップがありません。");
+            payload=reader.GetString(0);cutoff=reader.GetInt64(1);
+        }
+        var state=JsonSerializer.Deserialize<LocalState>(payload)??throw new InvalidDataException("復元データが不正です。");
+        if(state.Schema!=1||state.Settings is null||state.Months is null||state.RateSnapshots is null||state.History is null||state.RateDefaultsMonth is null)
+            throw new InvalidDataException("復元データが不正です。");
+        cmd.CommandText="SELECT coalesce(max(id),0) FROM history";
+        if(cutoff<0||cutoff>Convert.ToInt64(cmd.ExecuteScalar()))throw new InvalidDataException("復元履歴の範囲が不正です。");
+        cmd.CommandText="""
+            UPDATE current_state SET payload=$state WHERE id=1;
+            DELETE FROM history WHERE id>$cutoff;
+            DELETE FROM month_counts;
+            INSERT INTO month_counts SELECT month,count(*) FROM history GROUP BY month;
+            DELETE FROM previous_state;
+            UPDATE metadata SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='revision';
+            """;
+        cmd.Parameters.AddWithValue("$state",payload);cmd.Parameters.AddWithValue("$cutoff",cutoff);
+        cmd.ExecuteNonQuery();tx.Commit();
+        cmd.Transaction=null;cmd.Parameters.Clear();cmd.CommandText="PRAGMA quick_check";
+        if((string?)cmd.ExecuteScalar()!="ok")throw new InvalidDataException("復元データの整合性を確認できません。");
     }
 }
