@@ -110,6 +110,15 @@ function Assert-Text([string]$id,[string]$value){
   if($actual -ne $value){throw "Unexpected text: $id expected [$value] got [$actual]"}
 }
 
+function Assert-StoragePath([string]$expected,[string]$pref){
+  $deadline=[DateTime]::UtcNow.AddSeconds(15)
+  do {
+    $shown=(Find 'storagePath').Current.Name
+    if($shown -ceq $expected -and [IO.File]::ReadAllText($pref) -ceq $expected){return}
+    Start-Sleep -Milliseconds 250
+  }while([DateTime]::UtcNow -lt $deadline)
+  throw "Storage path did not follow rename without saving: $shown"
+}
 function Stop-App {
   $script:p.Refresh()
   if(!$script:p.HasExited){
@@ -316,8 +325,14 @@ function Stop-App {
   if([Math]::Abs($beforeSize.Width-$afterSize.Width) -gt 3 -or [Math]::Abs($beforeSize.Height-$afterSize.Height) -gt 3){throw 'Window size not restored'}
   Assert-Field 'notice' '124700'
   Checkpoint 'window-size-restart'
-  $liveRenamed=Join-Path $testRoot 'renamed-while-open'
+  Click 'nav3'
+  Assert-StoragePath $renamed $pref
+  $liveRenamed=Join-Path $testRoot '変更後 保存先'
   Move-Item -LiteralPath $renamed -Destination $liveRenamed
+  Assert-StoragePath $liveRenamed $pref
+  if(Test-Path $renamed){throw 'Old folder recreated before saving'}
+  Checkpoint 'storage-rename-idle-visible'
+  Click 'nav1'
   Set-Field 'notice' '124701'
   Click 'save'
   if([IO.File]::ReadAllText($pref) -ne $liveRenamed -or (Test-Path $renamed) -or (Test-Path $data)){throw 'Live rename not followed'}
@@ -327,6 +342,32 @@ function Stop-App {
   Stop-App
   if($script:p.ExitCode -ne 0){throw 'Application exit code was not zero'}
   Checkpoint 'storage-rename-live'
+  $parent=Join-Path $testRoot 'parent'
+  New-Item -ItemType Directory -Path $parent | Out-Null
+  $moved=Join-Path $parent 'data'
+  Move-Item -LiteralPath $liveRenamed -Destination $moved
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '124701'
+  Click 'nav3'
+  Assert-StoragePath $moved $pref
+  Checkpoint 'storage-move-restart'
+  $newParent=Join-Path $testRoot '親 フォルダー'
+  Move-Item -LiteralPath $parent -Destination $newParent
+  $moved=Join-Path $newParent 'data'
+  Assert-StoragePath $moved $pref
+  Checkpoint 'storage-parent-rename-live'
+  $twice=Join-Path $newParent 'data-renamed-again'
+  Move-Item -LiteralPath $moved -Destination $twice
+  Assert-StoragePath $twice $pref
+  Click 'nav1'
+  Set-Field 'notice' '124702'
+  Click 'save'
+  Stop-App
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '124702'
+  if((Test-Path $parent) -or (Test-Path $moved) -or (Test-Path $liveRenamed) -or (Test-Path $data)){throw 'Obsolete storage recreated'}
+  Stop-App
+  Checkpoint 'storage-repeat-rename-save-restart'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
