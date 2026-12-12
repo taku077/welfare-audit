@@ -471,6 +471,79 @@ function Stop-App {
   Stop-App
   if((Get-FileHash -LiteralPath $fixtureFile -Algorithm SHA256).Hash -ne $fixtureHash){throw 'Scrolling modified stored data'}
   Checkpoint 'scroll-month-change-and-restart-reset'
+
+  # Verify old history remains intact and actual input changes have before/after values.
+  $data=Join-Path $testRoot 'history-change-fixture'
+  New-Item -ItemType Directory -Path $data | Out-Null
+  $changeFile=Join-Path $data 'preview-state.json'
+  $changeFixture=@{Schema=1;Settings=@{};Months=@{'2032-03'=@{notice='124700'}};History=@(@{Timestamp='2032-03-01 12:00:00';Month='2032-03';Description='Original preserved history'})}
+  $changeFixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $changeFile -Encoding UTF8
+  Start-App
+  Set-Field 'notice' '124701'
+  Click 'save'
+  $saved=Get-Content -LiteralPath $changeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(@($saved.History).Count -ne 2 -or $saved.History[0].Description -cne 'Original preserved history'){throw 'Existing history was altered or unexpected records added'}
+  $entry=$saved.History[-1]
+  if(@($entry.Changes).Count -ne 1 -or $entry.Changes[0].Field -cne 'notice' -or $entry.Changes[0].Before -cne '124700' -or $entry.Changes[0].After -cne '124701'){throw 'Actual change details missing'}
+  if([string]::IsNullOrEmpty($entry.CalculationSummary)){throw 'Calculation result not recorded'}
+  Click 'save'
+  Click 'nav0'
+  Set-Field 'worker' '架空担当者'
+  Click 'save'
+  $saved=Get-Content -LiteralPath $changeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(@($saved.History).Count -ne 3 -or $saved.History[-1].Changes[0].Field -cne 'worker' -or $saved.History[-1].CalculationSummary){throw 'Unrelated input repeated the calculation result or no-op save added history'}
+  Stop-App
+  Checkpoint 'history-actual-changes-no-repeat'
+
+  # All entries deliberately belong to the same month: worst case for the history UI.
+  $data=Join-Path $testRoot 'history-large-fixture'
+  New-Item -ItemType Directory -Path $data | Out-Null
+  $historyFile=Join-Path $data 'preview-state.json'
+  $count=10000
+  if($env:GITHUB_ACTIONS -eq 'true'){$count=100000}
+  $writer=[IO.StreamWriter]::new($historyFile,$false,[Text.UTF8Encoding]::new($false))
+  try{
+    $writer.Write('{"Schema":1,"Settings":{},"Months":{},"History":[')
+    for($i=1;$i -le $count;$i++){
+      if($i -gt 1){$writer.Write(',')}
+      $writer.Write(('{{"Timestamp":"2032-03-01 12:00:00","Month":"2032-03","Description":"Synthetic history {0}"}}' -f $i))
+    }
+    $writer.Write(']}')
+  }finally{$writer.Dispose()}
+  $historyHash=(Get-FileHash -LiteralPath $historyFile -Algorithm SHA256).Hash
+  function Assert-HistoryRecord([int]$number,[bool]$expected){
+    $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,("Synthetic history "+$number))
+    $found=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+    if([bool]$found -ne $expected){throw "Unexpected history row: $number expected=$expected"}
+  }
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  Start-App
+  $startupMs=$clock.ElapsedMilliseconds
+  $clock.Restart()
+  Click 'nav2'
+  $firstPageMs=$clock.ElapsedMilliseconds
+  Assert-HistoryRecord $count $true
+  Assert-HistoryRecord ($count-49) $true
+  Assert-HistoryRecord ($count-50) $false
+  Assert-HistoryRecord 1 $false
+  $clock.Restart()
+  Click 'historyOlder'
+  $nextPageMs=$clock.ElapsedMilliseconds
+  Assert-HistoryRecord ($count-50) $true
+  Assert-HistoryRecord ($count-99) $true
+  Assert-HistoryRecord ($count-100) $false
+  Assert-HistoryRecord $count $false
+  Click 'historyNewer'
+  Assert-HistoryRecord $count $true
+  Click 'monthNext'
+  Assert-Text 'historyPageInfo' '全0件'
+  Click 'monthPrev'
+  Assert-HistoryRecord $count $true
+  Stop-App
+  if((Get-FileHash -LiteralPath $historyFile -Algorithm SHA256).Hash -ne $historyHash){throw 'History browsing changed the stored original'}
+  $reportData.historyStress=[ordered]@{entries=$count;startupMs=$startupMs;firstPageMs=$firstPageMs;nextPageMs=$nextPageMs;maxDisplayedRows=50}
+  Write-Host ("History stress: "+($reportData.historyStress | ConvertTo-Json -Compress))
+  Checkpoint 'history-large-bounded-display'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
