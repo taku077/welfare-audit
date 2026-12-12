@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 namespace WelfareAudit.Desktop;
 
 public sealed class LocalState
@@ -14,44 +16,107 @@ public sealed class LocalState
 public sealed record HistoryItem(string Timestamp,string Month,string Description);
 public sealed class Store
 {
-    public string Folder { get; }
+    public string Folder { get; private set; }
+    private string? folderId;
+    private bool hadData;
     public string PathName => Path.Combine(Folder,"preview-state.json");
     public LocalState State { get; }
     private readonly JsonSerializerOptions options = new(){WriteIndented=true};
     public Store(string folder)
     {
-        Folder=Path.GetFullPath(folder);
+        Folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        folderId=DirectoryId(Folder);hadData=File.Exists(PathName);
         State=File.Exists(PathName)
             ? JsonSerializer.Deserialize<LocalState>(File.ReadAllText(PathName),options) ?? throw new InvalidDataException("保存データを読み込めません")
             : new LocalState();
         if(State.Schema!=1 || State.Settings is null || State.Months is null || State.History is null || State.RateSnapshots is null || State.RateDefaultsMonth is null) throw new InvalidDataException("未対応の保存形式です。元のファイルは変更していません。");
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DirectoryFileId
+    {
+        public ulong VolumeSerial,IdLow,IdHigh;
+    }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle,int kind,out DirectoryFileId value,uint size);
+    private static string? DirectoryId(string path)
+    {
+        if(!OperatingSystem.IsWindows()||!Directory.Exists(path))return null;
+        using var handle=CreateFileW(path,0,7,IntPtr.Zero,3,0x02000000,IntPtr.Zero);
+        if(handle.IsInvalid||!GetFileInformationByHandleEx(handle,18,out var id,(uint)Marshal.SizeOf<DirectoryFileId>()))return null;
+        return $"{id.VolumeSerial:X16}:{id.IdLow:X16}:{id.IdHigh:X16}";
+    }
+    private static string? RenamedFolder(string oldPath,string id)
+    {
+        var parent=Path.GetDirectoryName(oldPath);
+        if(parent is null||!Directory.Exists(parent))return null;
+        try
+        {
+            var matches=Directory.EnumerateDirectories(parent).Where(d=>DirectoryId(d)==id&&File.Exists(Path.Combine(d,"preview-state.json"))).Take(2).ToArray();
+            return matches.Length==1?matches[0]:null;
+        }
+        catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+    }
+    private sealed record LocationIdentity(string Path,string Id);
+    private static LocationIdentity? ReadIdentity(string preferenceFile)
+    {
+        try{return JsonSerializer.Deserialize<LocationIdentity>(File.ReadAllText(preferenceFile+".identity.json"));}
+        catch(IOException){return null;}catch(JsonException){return null;}catch(UnauthorizedAccessException){return null;}
+    }
     public static string ResolveFolder(string defaultFolder,string? preferenceFile)
     {
         if(preferenceFile is null||!File.Exists(preferenceFile))return defaultFolder;
         var selected=File.ReadAllText(preferenceFile).Trim();
-        if(!Path.IsPathFullyQualified(selected)||!File.Exists(Path.Combine(selected,"preview-state.json")))
-            throw new InvalidDataException("設定された保存先にアクセスできません。元のデータを保護するため起動を中止します。保存先を確認してください。");
-        return selected;
+        if(!Path.IsPathFullyQualified(selected))throw new InvalidDataException("保存先の設定が無効です。");
+        var identity=ReadIdentity(preferenceFile);
+        string? expected=identity is not null&&identity.Path.Equals(selected,StringComparison.OrdinalIgnoreCase)?identity.Id:null;
+        if(File.Exists(Path.Combine(selected,"preview-state.json"))&&(expected is null||DirectoryId(selected)==expected))
+        {
+            if(expected is null)RememberFolder(preferenceFile,selected);
+            return selected;
+        }
+        var renamed=expected is null?null:RenamedFolder(selected,expected);
+        if(renamed is not null){RememberFolder(preferenceFile,renamed);return renamed;}
+        throw new InvalidDataException("設定された保存先にアクセスできません。元のデータを保護するため保存先を再選択してください。");
     }
-    public static void RememberFolder(string preferenceFile,string folder)
+    private static void WriteAtomic(string path,string content)
     {
-        folder=Path.GetFullPath(folder);
-        if(!File.Exists(Path.Combine(folder,"preview-state.json")))throw new IOException("保存データがありません。");
-        _=new Store(folder);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(preferenceFile))!);
-        string temp=preferenceFile+"."+Guid.NewGuid().ToString("N")+".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
             using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
-                using(var writer=new StreamWriter(stream,new System.Text.UTF8Encoding(false),1024,true)){writer.Write(folder);writer.Flush();}
+                using(var writer=new StreamWriter(stream,new System.Text.UTF8Encoding(false),1024,true)){writer.Write(content);writer.Flush();}
                 stream.Flush(true);
             }
-            if(File.Exists(preferenceFile))File.Replace(temp,preferenceFile,preferenceFile+".bak");
-            else File.Move(temp,preferenceFile);
+            if(File.Exists(path))File.Replace(temp,path,path+".bak");
+            else File.Move(temp,path);
         }
         finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    public static void RememberFolder(string preferenceFile,string folder)
+    {
+        folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if(!File.Exists(Path.Combine(folder,"preview-state.json")))throw new IOException("保存データがありません。");
+        _=new Store(folder);
+        var id=DirectoryId(folder);
+        if(id is not null)WriteAtomic(preferenceFile+".identity.json",JsonSerializer.Serialize(new LocationIdentity(folder,id)));
+        WriteAtomic(preferenceFile,folder);
+    }
+    public bool RefreshFolder()
+    {
+        if(Directory.Exists(Folder)&&(folderId is null||DirectoryId(Folder)==folderId))
+        {
+            if(hadData&&!File.Exists(PathName))throw new IOException("保存ファイルが見つかりません。元のデータを確認してください。");
+            return false;
+        }
+        if(folderId is null&&!hadData&&!Directory.Exists(Folder))return false;
+        var renamed=folderId is null?null:RenamedFolder(Folder,folderId);
+        if(renamed is null)throw new IOException("保存先を確認できません。元のデータを保護するため保存を中止しました。");
+        Folder=renamed;return true;
     }
     public string Get(string month,string field) => State.Months.TryGetValue(month,out var data)&&data.TryGetValue(field,out var s)?s:"";
     public void Set(string month,string field,string value)
@@ -209,7 +274,9 @@ public sealed class Store
     }
     public void Save()
     {
+        RefreshFolder();
         Directory.CreateDirectory(Folder);
+        folderId??=DirectoryId(Folder);
         string temp=PathName+".tmp";
         using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
         {
@@ -218,5 +285,6 @@ public sealed class Store
         }
         if(File.Exists(PathName)) File.Replace(temp,PathName,PathName+".bak");
         else File.Move(temp,PathName);
+        hadData=true;
     }
 }
