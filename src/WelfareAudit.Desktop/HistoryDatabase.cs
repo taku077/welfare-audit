@@ -188,7 +188,7 @@ internal static class HistoryDatabase
         cmd.CommandText="SELECT value FROM metadata WHERE key='revision'";
         long revision=long.Parse((string?)cmd.ExecuteScalar()??"0",System.Globalization.CultureInfo.InvariantCulture);
         if(revision!=expectedRevision)throw new IOException("別の起動中のアプリによって保存データが変更されました。");
-        var data=new LocalState{Schema=state.Schema,Settings=state.Settings,Months=state.Months,RateSnapshots=state.RateSnapshots,RateDefaultsMonth=state.RateDefaultsMonth};
+        var data=new LocalState{Schema=state.Schema,Settings=state.Settings,Months=state.Months,RateSnapshots=state.RateSnapshots,RateDefaultsMonth=state.RateDefaultsMonth,PendingEdit=state.PendingEdit};
         cmd.CommandText="""
             CREATE TABLE IF NOT EXISTS previous_state (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, history_id INTEGER NOT NULL);
             INSERT OR REPLACE INTO previous_state SELECT 1,payload,(SELECT coalesce(max(id),0) FROM history) FROM current_state WHERE id=1;
