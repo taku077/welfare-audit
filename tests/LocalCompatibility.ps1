@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Exe,[Parameter(Mandatory=$true)][stri
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $reportData=[ordered]@{schema=1;test='WelfareAudit local compatibility';result='FAIL';os=[Environment]::OSVersion.Version.ToString();is64BitOS=[Environment]::Is64BitOperatingSystem;checks=@();error=$null}
-$script:p=$null;$script:appPid=$null;$data=$null;$stage='initialization'
+$script:p=$null;$script:appPid=$null;$data=$null;$testRoot=$null;$stage='initialization'
 $watch=[Diagnostics.Stopwatch]::StartNew()
 function Checkpoint([string]$name){
   $reportData.checks+=@([ordered]@{name=$name;result='PASS';elapsedMs=$watch.ElapsedMilliseconds})
@@ -55,9 +55,10 @@ public static class DesktopPlacement {
 $null=[DesktopPlacement]::SetProcessDPIAware()
 $Exe=(Resolve-Path $Exe).Path
 $root=[System.Windows.Automation.AutomationElement]::RootElement
-$data=Join-Path ([IO.Path]::GetTempPath()) ('welfare-local-test-'+[Guid]::NewGuid())
+$testRoot=Join-Path ([IO.Path]::GetTempPath()) ('welfare-local-test-'+[Guid]::NewGuid())
+$data=Join-Path $testRoot 'data'
 $script:p=$null; $script:w=$null
-function Start-App([string]$Month='2032-03',[string]$Preference='') {
+function Start-App([string]$Month='2032-03',[string]$Preference='',[bool]$Resize=$true) {
   $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
   if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
   $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
@@ -70,7 +71,7 @@ function Start-App([string]$Month='2032-03',[string]$Preference='') {
       $handle=[IntPtr]$script:w.Current.NativeWindowHandle
       $width=[Math]::Min(1240,$area.Width-16)
       $height=[Math]::Min(850,$area.Height-16)
-      if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
+      if($Resize -and ![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
       $null=[DesktopPlacement]::SetForegroundWindow($handle)
       Start-Sleep -Milliseconds 400
       return
@@ -221,6 +222,13 @@ function Stop-App {
     if($r.IsEmpty -or $r.Top -lt $windowBounds.Top -or $r.Bottom -gt $windowBounds.Bottom -or $r.Left -lt $windowBounds.Left -or $r.Right -gt $windowBounds.Right){throw "Required overview element clipped: $id $r"}
   }
   Checkpoint 'monthly'
+  foreach($id in @('postDiff','totalDiff')){
+    $dRect=(Find $id).Current.BoundingRectangle
+    $labelRect=(Find ($id+'Label')).Current.BoundingRectangle
+    $gap=$dRect.Left-$labelRect.Right
+    if($dRect.IsEmpty -or $labelRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$labelRect.Top-$labelRect.Bottom)/2) -gt 3 -or $gap -lt 12 -or $gap -gt 72){throw "Difference result not adjacent to its upper caption: $id (gap=$gap)"}
+  }
+  Checkpoint 'difference-caption-layout'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
   Checkpoint 'monthly-mismatch'
@@ -281,13 +289,51 @@ function Stop-App {
   if($script:p.ExitCode -ne 0){throw 'Application exit code was not zero'}
   Checkpoint 'clean exit'
 
+  # Exercise the new native directory identity and window preferences on this PC.
+  # Both the preference and all saved data are isolated within the disposable test root.
+  $pref=Join-Path $testRoot 'storage-preference.txt'
+  [IO.File]::WriteAllText($pref,$data,[Text.UTF8Encoding]::new($false))
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '124700'
+  if(!(Test-Path ($pref+'.identity.json'))){throw 'Folder identity not registered'}
+  Stop-App
+  $renamed=Join-Path $testRoot 'renamed-data'
+  Move-Item -LiteralPath $data -Destination $renamed
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '124700'
+  if([IO.File]::ReadAllText($pref) -ne $renamed -or (Test-Path $data)){throw 'Renamed folder not resolved'}
+  Checkpoint 'storage-rename-restart'
+  $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+  $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $desiredWidth=[Math]::Min(940,$area.Width-16)
+  $desiredHeight=[Math]::Min(610,$area.Height-16)
+  if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$desiredWidth,$desiredHeight,0x0040)){throw 'Resize failed'}
+  Start-Sleep -Milliseconds 400
+  $beforeSize=$script:w.Current.BoundingRectangle
+  Stop-App
+  Start-App '2032-03' $pref $false
+  $afterSize=$script:w.Current.BoundingRectangle
+  if([Math]::Abs($beforeSize.Width-$afterSize.Width) -gt 3 -or [Math]::Abs($beforeSize.Height-$afterSize.Height) -gt 3){throw 'Window size not restored'}
+  Assert-Field 'notice' '124700'
+  Checkpoint 'window-size-restart'
+  $liveRenamed=Join-Path $testRoot 'renamed-while-open'
+  Move-Item -LiteralPath $renamed -Destination $liveRenamed
+  Set-Field 'notice' '124701'
+  Click 'save'
+  if([IO.File]::ReadAllText($pref) -ne $liveRenamed -or (Test-Path $renamed) -or (Test-Path $data)){throw 'Live rename not followed'}
+  Stop-App
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '124701'
+  Stop-App
+  if($script:p.ExitCode -ne 0){throw 'Application exit code was not zero'}
+  Checkpoint 'storage-rename-live'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
   Write-Host "FAIL: $stage"
 }finally{
   if($script:p -and !$script:p.HasExited){try{Stop-Process -Id $script:p.Id -Force -ErrorAction Stop}catch{}}
-  if($data -and (Test-Path -LiteralPath $data)){try{Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction Stop}catch{}}
+  if($testRoot -and (Test-Path -LiteralPath $testRoot)){try{Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction Stop}catch{}}
   $reportData.durationMs=$watch.ElapsedMilliseconds
   $reportData | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding UTF8
 }
