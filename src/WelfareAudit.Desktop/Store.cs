@@ -275,7 +275,17 @@ public sealed class Store
                 var archive=Path.Combine(stage,"RecoveryOriginals","SQLite-"+Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(archive);
                 HistoryDatabase.CopyDatabase(current,Path.Combine(archive,"previous-current.sqlite3"));
-                HistoryDatabase.RestorePrevious(current);
+                // Before the first SQLite save, the most recent previous state
+                // is the original JSON backup. Retain it and the current DB.
+                var legacyBackup=Path.Combine(stage,"MigrationOriginals","preview-state.json.bak");
+                if(HistoryDatabase.IsUneditedMigration(current)&&File.Exists(legacyBackup))
+                {
+                    CheckLink(legacyBackup);
+                    string replacement=Path.Combine(stage,".restored-"+Guid.NewGuid().ToString("N")+".sqlite3");
+                    HistoryDatabase.Migrate(legacyBackup,replacement);
+                    File.Move(replacement,current,true);
+                }
+                else HistoryDatabase.RestorePrevious(current);
                 _=new Store(stage);
                 File.WriteAllText(Path.Combine(stage,"recovery-note.txt"),
                     "直前の保存状態を別フォルダーに復元しました。元の保存先は変更していません。復元前の全履歴は RecoveryOriginals に保全されています。");
