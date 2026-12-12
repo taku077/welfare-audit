@@ -286,9 +286,9 @@ public sealed class MainWindow : Window
     private void Field(Panel p,string label,string id,string initial,Action<string> setter,bool num=true)
     {p.Children.Add(T(label,13,false,muted));p.Children.Add(Input(id,initial,setter,num));}
     private void MonthField(Panel p,string label,string field,bool num=true,DateOnly? d=null)
-    {var date=d??month;Field(p,label,field,M(field,date),v=>store.Set(Key(date),field,v),num);}
+    {var date=d??month;Field(p,label,field,M(field,date),v=>store.Set(Key(date),field,v,label),num);}
     private void SettingField(Panel p,string label,string field,bool num=true)
-    {Field(p,label,field,S(field),v=>store.SetRateInput(Key(month),field,v),num);}
+    {Field(p,label,field,S(field),v=>store.SetRateInput(Key(month),field,v,label),num);}
     private void CompareRow(Panel parent,string label,string left,string right,string? leftResult=null,string? rightResult=null,string? note=null,bool compact=false)
     {
         var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,compact?0:1,0,compact?0:1);Put(row,T(label,14),0);
@@ -298,7 +298,7 @@ public sealed class MainWindow : Window
             if(result!=null){Out(panel,result);if(compact)((TextBlock)panel.Children[panel.Children.Count-1]).Margin=new(0,1,0,1);}
             else
             {
-                var input=Input(field,M(field),v=>store.Set(Key(month),field,v));
+                var input=Input(field,M(field),v=>store.Set(Key(month),field,v,side+"："+label));
                 AutomationProperties.SetName(input,side+"："+label);input.ToolTip=side+"："+label;
                 if(compact){input.MinHeight=23;input.Height=25;input.Padding=new(6,0,6,0);input.Margin=new(0,1,0,1);}
                 panel.Children.Add(input);
@@ -329,7 +329,7 @@ public sealed class MainWindow : Window
                 var p=new StackPanel{Margin=new(6,1,8,0)};
                 p.Children.Add(T(j==0?"精算後支給額":"総支給額",13,true));
                 if(group==0&&j==1){
-                    var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v));
+                    var input=Input("notice",M("notice"),v=>store.Set(Key(month),"notice",v,"役所側：総支給額"));
                     AutomationProperties.SetName(input,"役所側：⑧ 支給額（総支給額）");input.ToolTip="役所の計算書の⑧支給額を入力";
                     input.FontSize=23;input.FontWeight=FontWeights.Bold;input.MinHeight=30;input.Padding=new(4,1,4,1);p.Children.Add(input);
                 }else {Out(p,group==0?"oPost":j==0?"sPost":"sTotal",25,true,TextAlignment.Left);((TextBlock)p.Children[p.Children.Count-1]).Margin=new(0,1,0,1);}
@@ -590,7 +590,7 @@ public sealed class MainWindow : Window
             var c=Card(forecast?"給与見込み報告":"給与明細提出");
             c.Children.Add(T($"{YM(work)}勤務分（{Pay(pay)}） → {YM(month.AddMonths(1))}支給",16,true));
             var ck=new CheckBox{Content="報告完了",IsChecked=M(p+"Done")=="1",Margin=new(0,10,0,8)};
-            AutomationProperties.SetAutomationId(ck,p+"Done");ck.Checked+=(_,_)=>{store.Set(Key(month),p+"Done","1");if(M(p+"Worker")=="")store.Set(Key(month),p+"Worker",S("worker"));Changed();};ck.Unchecked+=(_,_)=>{store.Set(Key(month),p+"Done","0");Changed();};c.Children.Add(ck);
+            AutomationProperties.SetAutomationId(ck,p+"Done");ck.Checked+=(_,_)=>{store.Set(Key(month),p+"Done","1",(forecast?"給与見込み":"給与明細")+"：報告完了");if(M(p+"Worker")=="")store.Set(Key(month),p+"Worker",S("worker"),(forecast?"給与見込み":"給与明細")+"：報告時の担当者");Changed();};ck.Unchecked+=(_,_)=>{store.Set(Key(month),p+"Done","0",(forecast?"給与見込み":"給与明細")+"：報告完了");Changed();};c.Children.Add(ck);
             var g=GridCols(1,1);var l=new StackPanel{Margin=new(0,0,12,0)};var r=new StackPanel{Margin=new(12,0,0,0)};
             MonthField(l,"報告予定日",p+"Plan",false);MonthField(r,"実際の報告日",p+"Date",false);
             MonthField(l,forecast?"見込み給与額":"実際給与総額",p+"Gross");MonthField(r,"交通費",p+"Transit");
@@ -741,8 +741,8 @@ public sealed class MainWindow : Window
         var b=Card("基準額");
         var rateMode=new CheckBox{Content="確認済み基準を使用（令和8年10月・単身20～64歳・3級地-1・冬季Ⅵ区）",IsChecked=VerifiedProfileEnabled,Margin=new(0,4,0,8)};
         AutomationProperties.SetAutomationId(rateMode,"verifiedProfile");
-        rateMode.Checked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","1");Changed();}};
-        rateMode.Unchecked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","0");Changed();}};
+        rateMode.Checked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","1","自動基準モード");Changed();}};
+        rateMode.Unchecked+=(_,_)=>{if(!building){store.SetRateInput(Key(month),"verifiedProfile","0","自動基準モード");Changed();}};
         b.Children.Add(rateMode);
         b.Children.Add(T("対象期間：2026年10月～2027年9月。通常の居宅単身世帯のみ。個別の加算・日割・例外は別途確認。住宅扶助は設定の実認定額を使用します。",13,false,muted));
         b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
@@ -856,10 +856,18 @@ public sealed class MainWindow : Window
             }
             if(!dirty)return true;
             store.PreserveRecordedRates();
-            string description;try{description=Calculate();}catch(FormatException){description="入力値の確認が必要（未確定）";}catch(OverflowException){description="金額範囲の確認が必要（未確定）";}
-            var entry=new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description);
-            store.State.History.Add(entry);
-            try{store.Save();}catch{store.State.History.RemoveAt(store.State.History.Count-1);throw;}
+            var changes=store.PendingChanges();
+            int historyBefore=store.State.History.Count;
+            if(changes.Count>0)
+            {
+                string summary;try{summary=Calculate();}catch(FormatException){summary="入力値の確認が必要（未確定）";}catch(OverflowException){summary="金額範囲の確認が必要（未確定）";}
+                string? newSummary=summary==store.LastCalculationSummary(Key(month))?null:summary;
+                static string Display(string value)=>value.Length==0?"（未入力）":value;
+                string description=string.Join("\n",changes.Select(c=>$"{c.Scope} {c.Label}：{Display(c.Before)} → {Display(c.After)}"));
+                if(newSummary is not null)description+="\n計算結果："+newSummary;
+                store.State.History.Add(new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description){Changes=changes,CalculationSummary=newSummary});
+            }
+            try{store.Save();}catch{if(store.State.History.Count>historyBefore)store.State.History.RemoveRange(historyBefore,store.State.History.Count-historyBefore);throw;}
             if(normalStartup&&locationPreference is not null&&!File.Exists(locationPreference))Store.RememberFolder(locationPreference,store.Folder);
             dirty=false;status.Text=lastError==""?"保存済み":"保存済み · "+lastError;savedMessage.Text="✓  保存しました  ·  "+YM(month)+"分のデータを保存しました。";savedMessage.Foreground=success;toastDetail.Text=YM(month)+"分のデータを保存しました。";toast.Visibility=Visibility.Visible;toastTimer.Stop();toastTimer.Start();return true;
         }
