@@ -47,7 +47,7 @@ public sealed class MainWindow : Window
     private const int HistoryPageSize=50;
     private int historyPage;
     private int SelectedTab=>tab==0?sub:tab+2;
-    private bool dirty,building;
+    private bool dirty,building,draftOwned;
     private string lastError="";
     private readonly Brush ink=B("#18181B"), muted=B("#62626B"), line=B("#E4E4E7"), white=B("#FFFFFF");
     private static Brush B(string color)=>(Brush)new BrushConverter().ConvertFromString(color)!;
@@ -155,7 +155,7 @@ public sealed class MainWindow : Window
         toast.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=10,ShadowDepth=1,Opacity=.12};
         toast.HorizontalAlignment=HorizontalAlignment.Right;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Margin=new(0,0,20,50);toast.Child=toastBody;overlay.Children.Add(toast);
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;};Content=overlay;
-        timer.Tick+=(_,_)=>{timer.Stop();Save();};
+        timer.Tick+=(_,_)=>{timer.Stop();Save(continueEdit:System.Windows.Input.Keyboard.FocusedElement is TextBox);};
         storageTimer.Tick+=(_,_)=>{try{RefreshStorageLocation();}catch(Exception ex){ShowStorageTrackingError(ex);}};
         storageTimer.Start();
         Closing+=(_,e)=>{timer.Stop();if(!Save()){e.Cancel=true;return;}storageTimer.Stop();SaveWindowSize();};
@@ -268,7 +268,11 @@ public sealed class MainWindow : Window
     {
         var box=new TextBox{Text=initial,TextAlignment=number?TextAlignment.Right:TextAlignment.Left,Margin=new(0,4,0,4)};
         AutomationProperties.SetAutomationId(box,id);
-        box.TextChanged+=(_,_)=>{if(building)return;write(box.Text);Changed();};return box;
+        box.TextChanged+=(_,_)=>{if(building)return;write(box.Text);Changed();};
+        box.LostKeyboardFocus+=(_,_)=>{
+            if(!building&&(dirty||store.State.PendingEdit is not null)){timer.Stop();Save();}
+        };
+        return box;
     }
     private void Changed(){dirty=true;status.Text="変更あり · 自動保存します";Refresh();timer.Stop();timer.Start();}
     private void Move(int delta){if(!Save())return;month=month.AddMonths(delta);scrollPositions.Clear();historyPage=0;Render();}
@@ -822,7 +826,7 @@ public sealed class MainWindow : Window
             }
             var next=normalStartup?Store.OpenForNormalUse(destination,locationPreference!):new Store(destination);
             if(locationPreference is not null&&(!File.Exists(locationPreference)||File.ReadAllText(locationPreference).Trim()!=next.Folder))Store.RememberFolder(locationPreference,next.Folder);
-            store=next;dirty=false;lastError="";scrollPositions.Clear();historyPage=0;
+            store=next;dirty=false;draftOwned=false;lastError="";scrollPositions.Clear();historyPage=0;
             Render();
             status.Text="保存先を切り替えました";
             savedMessage.Text="保存先："+store.Folder;savedMessage.Foreground=muted;
@@ -848,7 +852,7 @@ public sealed class MainWindow : Window
         if(storageTrackingError is not null&&status.Text==storageTrackingError)status.Text="保存先を確認しました";
         storageTrackingError=null;
     }
-    private bool Save()
+    private bool Save(bool continueEdit=false)
     {
         try
         {
@@ -856,26 +860,56 @@ public sealed class MainWindow : Window
             {
                 RefreshStorageLocation();
             }
-            catch(IOException ex) when(!dirty)
+            catch(IOException ex) when(!dirty&&store.State.PendingEdit is null)
             {
                 // No unsaved data: allow navigation, closing and direct selection
                 // of an existing folder, but never create an empty replacement.
                 ShowStorageTrackingError(ex);return true;
             }
-            if(!dirty)return true;
+            if(!dirty&&store.State.PendingEdit is null)return true;
+            if(!dirty&&continueEdit&&draftOwned)return true;
             store.PreserveRecordedRates();
-            var changes=store.PendingChanges();
+            var oldDraft=store.State.PendingEdit;
             int historyBefore=store.State.History.Count;
+            var changes=store.PendingChanges();
+            bool merge=oldDraft is not null&&draftOwned&&oldDraft.Month==Key(month);
+            string? baseline=store.LastCalculationSummary(Key(month));
+            if(oldDraft is not null&&!merge)
+            {
+                store.State.History.Add(oldDraft);
+                if(oldDraft.Month==Key(month)&&oldDraft.CalculationSummary is not null)baseline=oldDraft.CalculationSummary;
+            }
+            if(merge)
+            {
+                var grouped=new Dictionary<(string,string,string),HistoryChange>();
+                foreach(var c in oldDraft!.Changes??new List<HistoryChange>())grouped[(c.Scope,c.Month,c.Field)]=c;
+                foreach(var c in changes)
+                {
+                    var key=(c.Scope,c.Month,c.Field);
+                    if(grouped.TryGetValue(key,out var prior))
+                        grouped[key]=c with{Before=prior.Before};
+                    else grouped[key]=c;
+                }
+                changes=grouped.Values.Where(c=>c.Before!=c.After).ToList();
+            }
+            HistoryItem? entry=null;
             if(changes.Count>0)
             {
                 string summary;try{summary=Calculate();}catch(FormatException){summary="入力値の確認が必要（未確定）";}catch(OverflowException){summary="金額範囲の確認が必要（未確定）";}
-                string? newSummary=summary==store.LastCalculationSummary(Key(month))?null:summary;
+                string? newSummary=summary==baseline?null:summary;
                 static string Display(string value)=>value.Length==0?"（未入力）":value;
                 string description=string.Join("\n",changes.Select(c=>$"{c.Scope} {c.Label}：{Display(c.Before)} → {Display(c.After)}"));
                 if(newSummary is not null)description+="\n計算結果："+newSummary;
-                store.State.History.Add(new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description){Changes=changes,CalculationSummary=newSummary});
+                entry=new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description){Changes=changes,CalculationSummary=newSummary};
             }
-            try{store.Save();}catch{if(store.State.History.Count>historyBefore)store.State.History.RemoveRange(historyBefore,store.State.History.Count-historyBefore);throw;}
+            store.State.PendingEdit=continueEdit?entry:null;
+            if(!continueEdit&&entry is not null)store.State.History.Add(entry);
+            try{store.Save();}catch{
+                store.State.PendingEdit=oldDraft;
+                if(store.State.History.Count>historyBefore)store.State.History.RemoveRange(historyBefore,store.State.History.Count-historyBefore);
+                throw;
+            }
+            draftOwned=continueEdit&&entry is not null;
             if(normalStartup&&locationPreference is not null&&!File.Exists(locationPreference))Store.RememberFolder(locationPreference,store.Folder);
             dirty=false;status.Text=lastError==""?"保存済み":"保存済み · "+lastError;savedMessage.Text="✓  保存しました  ·  "+YM(month)+"分のデータを保存しました。";savedMessage.Foreground=success;toastDetail.Text=YM(month)+"分のデータを保存しました。";toast.Visibility=Visibility.Visible;toastTimer.Stop();toastTimer.Start();return true;
         }
