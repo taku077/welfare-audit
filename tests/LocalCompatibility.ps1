@@ -500,7 +500,7 @@ function Stop-App {
   New-Item -ItemType Directory -Path $data | Out-Null
   $historyFile=Join-Path $data 'preview-state.json'
   $count=10000
-  if($env:GITHUB_ACTIONS -eq 'true'){$count=100000}
+  if($env:GITHUB_ACTIONS -eq 'true'){$count=1000000}
   $writer=[IO.StreamWriter]::new($historyFile,$false,[Text.UTF8Encoding]::new($false))
   try{
     $writer.Write('{"Schema":1,"Settings":{},"Months":{},"History":[')
