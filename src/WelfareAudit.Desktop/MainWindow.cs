@@ -44,6 +44,8 @@ public sealed class MainWindow : Window
     private int tab=1, sub=0;
     // Session-only actual vertical offsets, one per navigation tab.
     private readonly Dictionary<int,double> scrollPositions=new();
+    private const int HistoryPageSize=50;
+    private int historyPage;
     private int SelectedTab=>tab==0?sub:tab+2;
     private bool dirty,building;
     private string lastError="";
@@ -253,7 +255,7 @@ public sealed class MainWindow : Window
         box.TextChanged+=(_,_)=>{if(building)return;write(box.Text);Changed();};return box;
     }
     private void Changed(){dirty=true;status.Text="変更あり · 自動保存します";Refresh();timer.Stop();timer.Start();}
-    private void Move(int delta){if(!Save())return;month=month.AddMonths(delta);scrollPositions.Clear();Render();}
+    private void Move(int delta){if(!Save())return;month=month.AddMonths(delta);scrollPositions.Clear();historyPage=0;Render();}
     private void Render(double verticalOffset=0)
     {
         building=true;try{
@@ -654,7 +656,7 @@ public sealed class MainWindow : Window
                 Cell((trips==""?"未定":trips+"回")+(transit==""?"":"（"+shownTransit+"円）"),6,12);
                 var workerName=M(p+"Worker",d);
                 Cell(workerName==""?"未設定":workerName,7,12);
-                void Edit(){if(Save()){if(month!=d)scrollPositions.Clear();else scrollPositions[SelectedTab]=scroll.VerticalOffset;month=d;sub=0;scrollPositions.Remove(SelectedTab);Render();}}
+                void Edit(){if(Save()){if(month!=d){scrollPositions.Clear();historyPage=0;}else scrollPositions[SelectedTab]=scroll.VerticalOffset;month=d;sub=0;scrollPositions.Remove(SelectedTab);Render();}}
                 {
                     var edit=Btn("⋯","edit"+p+Key(d),()=>{});
                     edit.BorderThickness=new(0);edit.BorderBrush=Brushes.Transparent;edit.Background=white;
@@ -680,21 +682,42 @@ public sealed class MainWindow : Window
     private void History()
     {
         var c=Card("");
-        var records=store.State.History.Where(x=>x.Month==Key(month)).Reverse().ToList();
+        // Keep legacy source access, but never instantiate the entire history as UI.
         var original=Path.Combine(store.Folder,"LegacyOriginals","history-"+Key(month)+".txt");
         if(File.Exists(original))
             c.Children.Add(Btn("旧版の履歴原本を開く","openLegacyHistory",()=>{
                 try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(original){UseShellExecute=true});}
                 catch(Exception ex){MessageBox.Show(ex.Message,"履歴を開けませんでした");}
             }));
-        if(records.Count>100)
+        string key=Key(month);
+        var history=store.State.History;
+        int count=0;
+        foreach(var item in history)if(item.Month==key)count++;
+        int pages=Math.Max(1,(count-1)/HistoryPageSize+1);
+        historyPage=Math.Clamp(historyPage,0,pages-1);
+        int skip=historyPage*HistoryPageSize, matched=0;
+        var records=new List<HistoryItem>(HistoryPageSize);
+        for(int i=history.Count-1;i>=0&&records.Count<HistoryPageSize;i--)
         {
-            c.Children.Add(T("最新100件を表示（全 "+records.Count+" 件）",12,false,muted));
-            c.Children.Add(Btn("全件を表示","allHistory",()=>{
-                RenderHistoryRecords(c,records);
-            }));
+            var entry=history[i];if(entry.Month!=key)continue;
+            if(matched++<skip)continue;
+            records.Add(entry);
         }
-        RenderHistoryRecords(c,records.Take(100));
+        void Pager(string suffix)
+        {
+            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,8)};
+            var newer=Btn("‹ 新しい履歴","historyNewer"+suffix,()=>{historyPage--;Render();});
+            newer.IsEnabled=historyPage>0;row.Children.Add(newer);
+            var label=T(count==0?"全0件":$"全{count:N0}件 ・ {skip+1:N0}～{skip+records.Count:N0}件（{historyPage+1}/{pages}ページ）",12,false,muted);
+            AutomationProperties.SetAutomationId(label,"historyPageInfo"+suffix);
+            label.Margin=new(4,0,10,0);row.Children.Add(label);
+            var older=Btn("古い履歴 ›","historyOlder"+suffix,()=>{historyPage++;Render();});
+            older.IsEnabled=historyPage+1<pages;row.Children.Add(older);
+            c.Children.Add(row);
+        }
+        Pager("");
+        RenderHistoryRecords(c,records);
+        if(pages>1)Pager("Bottom");
     }
     private void RenderHistoryRecords(StackPanel c,IEnumerable<HistoryItem> records)
     {
@@ -791,7 +814,7 @@ public sealed class MainWindow : Window
             }
             var next=new Store(destination);
             if(locationPreference is not null)Store.RememberFolder(locationPreference,destination);
-            store=next;dirty=false;lastError="";scrollPositions.Clear();
+            store=next;dirty=false;lastError="";scrollPositions.Clear();historyPage=0;
             Render();
             status.Text="保存先を切り替えました";
             savedMessage.Text="保存先："+store.Folder;savedMessage.Foreground=muted;
