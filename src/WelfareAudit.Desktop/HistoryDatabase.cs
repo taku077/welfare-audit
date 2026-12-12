@@ -179,7 +179,7 @@ internal static class HistoryDatabase
         cmd.Parameters.AddWithValue("$month",month);
         return cmd.ExecuteScalar() as string;
     }
-    public static long SaveState(string path,LocalState state,long expectedRevision)
+    public static long SaveState(string path,LocalState state,long expectedRevision,Action? beforeCommit=null)
     {
         using var db=Open(path);
         using var tx=db.BeginTransaction();
@@ -202,6 +202,8 @@ internal static class HistoryDatabase
         var month=cmd.Parameters.Add("$month",SqliteType.Text);
         var payload=cmd.Parameters.Add("$payload",SqliteType.Text);
         foreach(var entry in state.History){month.Value=entry.Month;payload.Value=JsonSerializer.Serialize(entry);cmd.ExecuteNonQuery();}
+        // Internal test seam: the desktop never supplies a callback.
+        beforeCommit?.Invoke();
         tx.Commit();
         return revision+1;
     }
