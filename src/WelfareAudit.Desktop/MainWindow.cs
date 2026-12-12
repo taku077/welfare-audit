@@ -360,24 +360,18 @@ public sealed class MainWindow : Window
         Put(body,right,1);page.Children.Add(body);
         var diff=Card("",true);
         var details=GridCols(1,1);
-        foreach(var (index,caption) in new[]{(0,"精算後支給額の差額"),(1,"総支給額の差額")})
+        foreach(var (index,caption,id) in new[]{(0,"精算後支給額の差額","postDiff"),(1,"総支給額の差額","totalDiff")})
         {
-            var p=new DockPanel{Margin=new(0,1,15,0)};
-            var label=T(caption,13,true);DockPanel.SetDock(label,Dock.Left);p.Children.Add(label);
-            // Reserve the old result's line box, so the approved row positions stay unchanged.
-            var spacer=T("0 円（一致）",15,true);spacer.Margin=new(0,5,0,5);spacer.Visibility=Visibility.Hidden;p.Children.Add(spacer);
+            var p=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Left,Margin=new(0,1,15,0)};
+            var label=T(caption,13,true);AutomationProperties.SetAutomationId(label,id+"Label");p.Children.Add(label);
+            Out(p,id,15,true,TextAlignment.Left);
+            outputs[id].Margin=new(24,5,0,5);
             Put(details,p,index);
         }
         diff.Children.Add(details);
         var aid=GridCols(1,1);
-        foreach(var (index,prefix,id) in new[]{(0,"o","postDiff"),(1,"s","totalDiff")}){
-            var p=new Grid{Margin=new(0,0,15,0)};
-            Out(p,prefix+"Aid",12,false,TextAlignment.Left);
-            Out(p,id,15,true);
-            outputs[id].HorizontalAlignment=HorizontalAlignment.Right;
-            outputs[id].VerticalAlignment=VerticalAlignment.Center;
-            outputs[id].Margin=new(0,0,0,0);
-            Put(aid,p,index);
+        foreach(var (index,prefix) in new[]{(0,"o"),(1,"s")}){
+            var p=new StackPanel();Out(p,prefix+"Aid",12,false,TextAlignment.Left);Put(aid,p,index);
         }
         diff.Children.Add(aid);
         var f=Card("当月の見込み収入認定額の詳細");forecastSection=f;
