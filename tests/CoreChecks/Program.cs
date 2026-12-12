@@ -289,6 +289,25 @@ try
     Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(Path.Combine(sqlite,"MigrationOriginals","preview-state.json"))));
     Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
     RejectIo(()=>WelfareAudit.Desktop.Store.CreateDatabaseCandidate(destination,sqlite));
+    // Before the first SQLite save, recover the pre-migration JSON backup.
+    var originalBackup=livePath+".bak";
+    var originalBackupHash=WelfareAudit.Desktop.HistoryDatabase.Hash(originalBackup);
+    var originalLiveHash=WelfareAudit.Desktop.HistoryDatabase.Hash(livePath);
+    var expectedBackup=System.Text.Json.JsonSerializer.Deserialize<WelfareAudit.Desktop.LocalState>(File.ReadAllText(originalBackup))!;
+    string beforeEditRestore=Path.Combine(migrationRoot,"sqlite-before-first-save");
+    string uneditedHash=WelfareAudit.Desktop.HistoryDatabase.Hash(sql.PathName);
+    WelfareAudit.Desktop.Store.RestoreBackupCandidate(sqlite,beforeEditRestore);
+    var restoredUnedited=new WelfareAudit.Desktop.Store(beforeEditRestore);
+    Eq(true,restoredUnedited.UsesDatabase);
+    Eq(expectedBackup.Months["2026-12"]["notice"],restoredUnedited.Get("2026-12","notice"));
+    Eq(expectedBackup.History.Count(x=>x.Month=="2026-12"),restoredUnedited.HistoryCount("2026-12"));
+    Eq(originalBackupHash,WelfareAudit.Desktop.HistoryDatabase.Hash(Path.Combine(beforeEditRestore,"MigrationOriginals","preview-state.json.bak")));
+    Eq(originalLiveHash,WelfareAudit.Desktop.HistoryDatabase.Hash(Path.Combine(beforeEditRestore,"MigrationOriginals","preview-state.json")));
+    Eq(uneditedHash,WelfareAudit.Desktop.HistoryDatabase.Hash(sql.PathName));
+    Eq(originalLiveHash,WelfareAudit.Desktop.HistoryDatabase.Hash(livePath));
+    Eq(originalBackupHash,WelfareAudit.Desktop.HistoryDatabase.Hash(originalBackup));
+    var preEditArchive=Directory.EnumerateFiles(Path.Combine(beforeEditRestore,"RecoveryOriginals"),"previous-current.sqlite3",SearchOption.AllDirectories).Single();
+    Eq(sql.Get("2026-12","notice"),WelfareAudit.Desktop.HistoryDatabase.Load(preEditArchive).State.Months["2026-12"]["notice"]);
     var stale=new WelfareAudit.Desktop.Store(sqlite);
     var oldNotice=sql.Get("2026-12","notice");
     int oldCount=sql.HistoryCount("2026-12");
