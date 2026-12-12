@@ -331,8 +331,10 @@ function Stop-App {
   Click 'nav2'
   $saved=Get-Content (Join-Path $data 'preview-state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   if(@($saved.History).Count -lt 1){throw 'No saved calculation history'}
-  $last=$saved.History[-1].Description
-  $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,[string]$last)
+  $last=[string]$saved.History[-1].Description
+  $lastPreview=$last.Substring(0,[Math]::Min(180,$last.Length)).Replace("`r`n"," ").Replace("`r"," ").Replace("`n"," ")
+  if($last.Length -gt 180){$lastPreview+="…"}
+  $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$lastPreview)
   if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)){throw 'Saved history not displayed'}
   Checkpoint 'history'
   Stop-App
@@ -735,6 +737,70 @@ function Stop-App {
   if(!(Find 'historyPageInfo').Current.Name.StartsWith('全2件')){throw 'Restart duplicated recovered history'}
   Stop-App
   Checkpoint 'sqlite-grouped-autosave-and-crash-recovery'
+
+  # Reproduce the reported failure: old imported records contain long multi-line
+  # calculation dumps, rather than the tiny one-line records used previously.
+  $legacySource=Join-Path $testRoot 'long-record-source'
+  New-Item -ItemType Directory -Path $legacySource | Out-Null
+  $legacyJson=Join-Path $legacySource 'preview-state.json'
+  $line="最低生活費（冬季込） 自分=103210 役所=未入力 差額=―`r`n"
+  $longBody=("長文先頭`r`n"+($line*2000)+"長文末尾")
+  $hugeBody=("原本先頭`r`n"+($line*30000)+"原本末尾")
+  $legacyRows=@()
+  for($i=1;$i -le 54;$i++){$legacyRows+=@(@{Timestamp='旧版履歴（記録日時不明）';Month='2032-03';Description=$longBody})}
+  $legacyRows+=@(@{Timestamp='旧版 2032-03-01 12:00:00 UTC';Month='2032-03';Description=$hugeBody})
+  @{Schema=1;Settings=@{};Months=@{};History=$legacyRows} | ConvertTo-Json -Depth 6 -Compress | Set-Content -LiteralPath $legacyJson -Encoding UTF8
+  $sourceHash=(Get-FileHash -LiteralPath $legacyJson -Algorithm SHA256).Hash
+  $data=Join-Path $testRoot 'long-record-db'
+  $migration=Start-Process $Exe -ArgumentList @('--create-sqlite-candidate',('"{0}"' -f $legacySource),'--data-dir',('"{0}"' -f $data)) -PassThru
+  if(!$migration.WaitForExit(120000)){$migration.Kill();throw 'Long history migration timeout'}
+  if($migration.ExitCode -ne 0){throw 'Long history migration failed'}
+  $longDb=Join-Path $data 'welfare-state.sqlite3'
+  $longHash=(Get-FileHash -LiteralPath $longDb -Algorithm SHA256).Hash
+  Start-App
+  $clock.Restart()
+  Click 'nav2'
+  $longPageMs=$clock.ElapsedMilliseconds
+  $names=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
+  if($names | Where-Object {$_.Length -gt 181}){throw 'Unbounded text exposed in history list'}
+  if($names | Where-Object {$_ -like '*原本末尾*' -or $_ -like '*長文末尾*'}){throw 'Long record body was rendered inline'}
+  if(!($names | Where-Object {$_ -like '原本先頭*'})){throw 'Long record preview missing'}
+  $details=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'詳細')))
+  if($details.Count -ne 50){throw "Expected 50 compact detail controls, got $($details.Count)"}
+  $first=(Find 'historyDetail55').Current.BoundingRectangle
+  $second=(Find 'historyDetail54').Current.BoundingRectangle
+  if(($second.Top-$first.Top) -gt 85 -or ($second.Top-$first.Top) -le 0){throw 'Record heights are unbounded'}
+  Click 'historyDetail55'
+  $main=$script:w
+  $dialogCondition=[System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'履歴の詳細'),
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$script:p.Id))
+  $dialog=$null
+  for($i=0;$i -lt 30 -and !$dialog;$i++){
+    $dialog=$root.FindFirst([System.Windows.Automation.TreeScope]::Children,$dialogCondition)
+    if(!$dialog){$dialog=$main.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$dialogCondition)}
+    if(!$dialog){Start-Sleep -Milliseconds 150}
+  }
+  if(!$dialog){throw 'History detail dialog did not open'}
+  $script:w=$dialog
+  # WPF TextBox normalizes line breaks; compare normalized content.
+  function Normalize-HistoryText([string]$value){return $value.Replace("`r`n","`n").Replace("`r","`n")}
+  $actual=(Find 'historyDetailText').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+  if((Normalize-HistoryText $actual) -cne (Normalize-HistoryText $hugeBody.Substring(0,2000))){throw 'First detail chunk differs from original'}
+  Click 'historyDetailNext'
+  $actual=(Find 'historyDetailText').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+  if((Normalize-HistoryText $actual) -cne (Normalize-HistoryText $hugeBody.Substring(2000,2000))){throw 'Next detail chunk differs from original'}
+  Click 'historyDetailClose'
+  $script:w=$main
+  Click 'historyOlder'
+  $names=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
+  if($names | Where-Object {$_.Length -gt 181}){throw 'Second page contains unbounded text'}
+  Stop-App
+  if((Get-FileHash -LiteralPath $longDb -Algorithm SHA256).Hash -ne $longHash){throw 'Reading details modified DB'}
+  if((Get-FileHash -LiteralPath $legacyJson -Algorithm SHA256).Hash -ne $sourceHash){throw 'Reading details modified original'}
+  $reportData.longHistory=[ordered]@{records=55;longestChars=$hugeBody.Length;firstPageMs=$longPageMs;maxPreviewChars=180;detailChunkChars=2000}
+  Write-Host ("Long history UI: "+($reportData.longHistory | ConvertTo-Json -Compress))
+  Checkpoint 'long-legacy-history-compact-and-original-preserved'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
