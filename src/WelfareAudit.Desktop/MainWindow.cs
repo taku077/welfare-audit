@@ -70,19 +70,35 @@ public sealed class MainWindow : Window
         normalStartup=explicitDir is null;
         windowPreference=locationPreference is null?null:locationPreference+".window.json";
         string resolved;
-        try{resolved=Store.ResolveFolder(explicitDir??defaultDir,locationPreference);}
-        catch(InvalidDataException) when(locationPreference is not null)
+        bool migrated=false;
+        // Serialize ordinary startup selection and migration within this Windows session.
+        using(var startupLock=normalStartup?new System.Threading.Mutex(false,@"Local\WelfareAudit-StorageStartup"):null)
         {
-            // A renamed folder from before identity tracking was introduced
-            // cannot be identified automatically. Re-select it without copying.
-            var picker=new Microsoft.Win32.OpenFolderDialog{Title="既存の保存先を再選択",Multiselect=false};
-            if(picker.ShowDialog()!=true)throw new InvalidDataException("保存先の再選択を中止しました。元のデータは変更していません。");
-            Store.RememberFolder(locationPreference,picker.FolderName);
-            resolved=picker.FolderName;
+            bool locked=false;
+            try
+            {
+                if(startupLock is not null){
+                    try{locked=startupLock.WaitOne(TimeSpan.FromSeconds(30));}
+                    catch(System.Threading.AbandonedMutexException){locked=true;}
+                    if(!locked)throw new IOException("別の起動処理が保存先を確認中です。");
+                }
+                try{resolved=Store.ResolveFolder(explicitDir??defaultDir,locationPreference);}
+                catch(InvalidDataException) when(locationPreference is not null)
+                {
+                    // A renamed folder from before identity tracking was introduced
+                    // cannot be identified automatically. Re-select it without copying.
+                    var picker=new Microsoft.Win32.OpenFolderDialog{Title="既存の保存先を再選択",Multiselect=false};
+                    if(picker.ShowDialog()!=true)throw new InvalidDataException("保存先の再選択を中止しました。元のデータは変更していません。");
+                    Store.RememberFolder(locationPreference,picker.FolderName);
+                    resolved=picker.FolderName;
+                }
+                store=normalStartup?Store.OpenForNormalUse(resolved,locationPreference!):new Store(resolved);
+                migrated=!Path.GetFullPath(resolved).Equals(store.Folder,StringComparison.OrdinalIgnoreCase);
+                if(normalStartup&&locationPreference is not null&&File.Exists(store.PathName)&&!File.Exists(locationPreference))
+                    Store.RememberFolder(locationPreference,store.Folder);
+            }
+            finally{if(locked)startupLock!.ReleaseMutex();}
         }
-        store=new Store(resolved);
-        if(normalStartup&&locationPreference is not null&&File.Exists(store.PathName)&&!File.Exists(locationPreference))
-            Store.RememberFolder(locationPreference,store.Folder);
         month=DateOnly.FromDateTime(DateTime.Today);
         if(DateOnly.TryParseExact(Arg("--month")+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var d))month=d;
         month=new(month.Year,month.Month,1);
@@ -118,7 +134,7 @@ public sealed class MainWindow : Window
         months.Children.Add(PeriodButton("翌年","yearNext",()=>Move(12)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
         title.FontSize=25;title.FontWeight=FontWeights.Bold;bar.Children.Add(title);header.Children.Add(bar);header.Children.Add(forecastHeader);
-        status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text="試作版・限定基準／旧版の保存先は変更しません";header.Children.Add(status);
+        status.Margin=new(20,0,20,2);status.Foreground=muted;status.Text=migrated?"保存データを移行しました。元の保存先は保全されています。":"試作版・限定基準／旧版の保存先は変更しません";header.Children.Add(status);
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Background=white,LastChildFill=true,Margin=new Thickness(0),Height=46};saveFooter=footer;
         var save=Btn("今すぐ保存","save",()=>Save());save.Background=ink;save.Foreground=white;save.Margin=new(8,5,20,5);
@@ -804,13 +820,13 @@ public sealed class MainWindow : Window
                 case "open":if(!Store.HasStore(destination))throw new IOException("新版の保存ファイルが見つかりません。");break;
                 default:throw new InvalidOperationException("未対応の操作です。");
             }
-            var next=new Store(destination);
-            if(locationPreference is not null)Store.RememberFolder(locationPreference,destination);
+            var next=normalStartup?Store.OpenForNormalUse(destination,locationPreference!):new Store(destination);
+            if(locationPreference is not null&&(!File.Exists(locationPreference)||File.ReadAllText(locationPreference).Trim()!=next.Folder))Store.RememberFolder(locationPreference,next.Folder);
             store=next;dirty=false;lastError="";scrollPositions.Clear();historyPage=0;
             Render();
             status.Text="保存先を切り替えました";
             savedMessage.Text="保存先："+store.Folder;savedMessage.Foreground=muted;
-            if(action=="import")MessageBox.Show(this,"移行候補を開きました。元のファイルは保全されています。\n移行報告：\n"+Path.Combine(destination,"migration-report.json"),"取り込み完了",MessageBoxButton.OK,MessageBoxImage.Information);
+            if(action=="import")MessageBox.Show(this,"移行候補を開きました。元のファイルは保全されています。\n移行報告：\n"+Path.Combine(next.Folder,"migration-report.json"),"取り込み完了",MessageBoxButton.OK,MessageBoxImage.Information);
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,"保存先を変更できませんでした",MessageBoxButton.OK,MessageBoxImage.Error);}
         finally{storageTimer.Start();if(dirty)timer.Start();}
