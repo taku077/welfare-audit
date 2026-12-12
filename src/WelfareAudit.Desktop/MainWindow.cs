@@ -690,19 +690,11 @@ public sealed class MainWindow : Window
                 catch(Exception ex){MessageBox.Show(ex.Message,"履歴を開けませんでした");}
             }));
         string key=Key(month);
-        var history=store.State.History;
-        int count=0;
-        foreach(var item in history)if(item.Month==key)count++;
+        int count=store.HistoryCount(key);
         int pages=Math.Max(1,(count-1)/HistoryPageSize+1);
         historyPage=Math.Clamp(historyPage,0,pages-1);
-        int skip=historyPage*HistoryPageSize, matched=0;
-        var records=new List<HistoryItem>(HistoryPageSize);
-        for(int i=history.Count-1;i>=0&&records.Count<HistoryPageSize;i--)
-        {
-            var entry=history[i];if(entry.Month!=key)continue;
-            if(matched++<skip)continue;
-            records.Add(entry);
-        }
+        int skip=historyPage*HistoryPageSize;
+        var records=store.HistoryPage(key,skip,HistoryPageSize);
         void Pager(string suffix)
         {
             var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,8)};
@@ -794,7 +786,7 @@ public sealed class MainWindow : Window
             {
                 string? parent=ChooseFolder("新しい保存フォルダーを作成する場所を選択");
                 if(parent is null)return;
-                if(action=="copy"&&File.Exists(Path.Combine(parent,"preview-state.json"))){action="open";destination=parent;}
+                if(action=="copy"&&Store.HasStore(parent)){action="open";destination=parent;}
                 else destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action is "restore" or "restoreMonth"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
             }
             string operation=action=="import"?"旧版データの取り込み":action=="restore"?"直前の保存バックアップからの復元":action=="restoreMonth"?YM(month)+"分の旧版バックアップからの復元":action=="copy"?"現在のデータを新しい保存先へコピー":"既存の保存データを開く";
@@ -809,7 +801,7 @@ public sealed class MainWindow : Window
                 case "import":LegacyImport.CreateCandidate(source,destination);break;
                 case "restore":Store.RestoreBackupCandidate(source,destination);break;
                 case "restoreMonth":LegacyImport.RestoreMonthCandidate(store,source,Key(month),destination);break;
-                case "open":if(!File.Exists(Path.Combine(destination,"preview-state.json")))throw new IOException("新版の保存ファイルが見つかりません。");break;
+                case "open":if(!Store.HasStore(destination))throw new IOException("新版の保存ファイルが見つかりません。");break;
                 default:throw new InvalidOperationException("未対応の操作です。");
             }
             var next=new Store(destination);
