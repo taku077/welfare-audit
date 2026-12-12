@@ -165,6 +165,33 @@ internal static class HistoryDatabase
         while(reader.Read())rows.Add(JsonSerializer.Deserialize<HistoryItem>(reader.GetString(0))??throw new InvalidDataException("履歴が不正です。"));
         return rows;
     }
+    public static List<HistoryPreview> Previews(string path,string month,int skip,int limit)
+    {
+        using var db=Open(path);
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="""
+            SELECT id,json_extract(payload,'$.Timestamp'),
+              substr(json_extract(payload,'$.Description'),1,$chars),
+              length(json_extract(payload,'$.Description'))
+            FROM history WHERE month=$month ORDER BY id DESC LIMIT $limit OFFSET $skip
+            """;
+        cmd.Parameters.AddWithValue("$month",month);
+        cmd.Parameters.AddWithValue("$chars",Store.HistoryPreviewLimit);
+        cmd.Parameters.AddWithValue("$limit",limit);cmd.Parameters.AddWithValue("$skip",skip);
+        using var reader=cmd.ExecuteReader();
+        var rows=new List<HistoryPreview>(limit);
+        while(reader.Read())rows.Add(new(reader.GetInt64(0),reader.GetString(1),reader.GetString(2),reader.GetInt32(3)));
+        return rows;
+    }
+    public static string Detail(string path,long id,string month,int offset)
+    {
+        using var db=Open(path);
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT substr(json_extract(payload,'$.Description'),$start,$limit) FROM history WHERE id=$id AND month=$month";
+        cmd.Parameters.AddWithValue("$id",id);cmd.Parameters.AddWithValue("$month",month);
+        cmd.Parameters.AddWithValue("$start",offset+1);cmd.Parameters.AddWithValue("$limit",Store.HistoryDetailLimit);
+        return cmd.ExecuteScalar() as string??throw new IOException("履歴が見つかりません。");
+    }
     public static string? LastSummary(string path,string month)
     {
         using var db=Open(path);
