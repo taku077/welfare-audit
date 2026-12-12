@@ -264,7 +264,26 @@ public sealed class Store
             if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException("リンクされた保存先は復元できません。");
         }
         CheckLink(source);
-        if(File.Exists(Path.Combine(source,HistoryDatabase.FileName)))throw new IOException("SQLite候補のバックアップ復元は検証中です。元のデータは変更していません。");
+        if(File.Exists(Path.Combine(source,HistoryDatabase.FileName)))
+        {
+            string stage=destination+".restore-"+Guid.NewGuid().ToString("N");
+            try
+            {
+                var live=new Store(source);
+                live.CopyToNewFolder(stage);
+                var current=Path.Combine(stage,HistoryDatabase.FileName);
+                var archive=Path.Combine(stage,"RecoveryOriginals","SQLite-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(archive);
+                HistoryDatabase.CopyDatabase(current,Path.Combine(archive,"previous-current.sqlite3"));
+                HistoryDatabase.RestorePrevious(current);
+                _=new Store(stage);
+                File.WriteAllText(Path.Combine(stage,"recovery-note.txt"),
+                    "直前の保存状態を別フォルダーに復元しました。元の保存先は変更していません。復元前の全履歴は RecoveryOriginals に保全されています。");
+                Directory.Move(stage,destination);
+            }
+            finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
+            return;
+        }
         string backup=Path.Combine(source,"preview-state.json.bak");
         CheckLink(backup);
         var parent=Path.GetDirectoryName(destination)??throw new IOException("復元先が無効です。");
