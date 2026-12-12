@@ -692,9 +692,11 @@ try{
   $normalChosen=[IO.File]::ReadAllText($normalPref)
   if((Split-Path -Parent $normalChosen) -ne $normalParent){throw 'Normal GUI storage selection failed'}
   Assert-VisibleStoragePath $normalChosen $normalPref
+  Assert-Text 'storageFooterMessage' ('保存先：'+$normalChosen)
   $normalRenamed=Join-Path $normalParent '実使用設定 リネーム'
   Move-Item -LiteralPath $normalChosen -Destination $normalRenamed
   Assert-VisibleStoragePath $normalRenamed $normalPref
+  Assert-Text 'storageFooterMessage' ('保存先：'+$normalRenamed)
   Capture 'storage-normal-live-rename'
   $normalState=Join-Path $normalRenamed 'preview-state.json'
   $beforeHash=(Get-FileHash -LiteralPath $normalState -Algorithm SHA256).Hash
