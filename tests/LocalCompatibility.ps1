@@ -323,6 +323,7 @@ function Stop-App {
   Checkpoint 'estimate-list'
   Click 'reportTab2'
   $null=Find 'actualYearFilter';$null=Find 'actualStatusFilter';$null=Find 'edita2032-03'
+  Assert-Text 'actualListDueGuide' '提出目安：毎月10日まで'
   Checkpoint 'actual-list'
   Click 'nav0'
   Click 'save'
