@@ -602,6 +602,36 @@ function Stop-App {
   $reportData.sqliteIntegration=[ordered]@{entries=$count;startupMs=$dbStartupMs;firstPageMs=$dbPageMs;saveActionMs=$dbSaveMs}
   Write-Host ("SQLite desktop integration: "+($reportData.sqliteIntegration | ConvertTo-Json -Compress))
   Checkpoint 'sqlite-candidate-ui-save-rename'
+
+  $liveDb=Join-Path $renamed 'welfare-state.sqlite3'
+  $liveDbHash=(Get-FileHash -LiteralPath $liveDb -Algorithm SHA256).Hash
+  $restoredDir=Join-Path $testRoot 'sqlite-restored'
+  $restore=Start-Process $Exe -ArgumentList @('--restore-backup',('"{0}"' -f $renamed),'--data-dir',('"{0}"' -f $restoredDir)) -PassThru
+  if(!$restore.WaitForExit(120000)){$restore.Kill();throw 'SQLite restore timeout'}
+  if($restore.ExitCode -ne 0){throw 'SQLite restore failed'}
+  $archive=@(Get-ChildItem (Join-Path $restoredDir 'RecoveryOriginals') -Recurse -File -Filter 'previous-current.sqlite3')
+  if($archive.Count -ne 1){throw 'Full pre-restore database archive missing'}
+  $data=$restoredDir
+  Start-App
+  Assert-Field 'notice' '124702'
+  Click 'nav2'
+  $info=(Find 'historyPageInfo').Current.Name
+  if(!$info.StartsWith("全"+($count+1).ToString('N0')+"件")){throw "Restored history cutoff incorrect: $info"}
+  Assert-HistoryRecord $count $true
+  Stop-App
+  # Check the archive itself by opening only an isolated COPY as an ordinary store.
+  $data=Join-Path $testRoot 'archive-verification'
+  New-Item -ItemType Directory -Path $data | Out-Null
+  Copy-Item -LiteralPath $archive[0].FullName -Destination (Join-Path $data 'welfare-state.sqlite3')
+  Start-App
+  Assert-Field 'notice' '124703'
+  Click 'nav2'
+  $info=(Find 'historyPageInfo').Current.Name
+  if(!$info.StartsWith("全"+($count+2).ToString('N0')+"件")){throw "Archived history incomplete: $info"}
+  Stop-App
+  if((Get-FileHash -LiteralPath $liveDb -Algorithm SHA256).Hash -ne $liveDbHash){throw 'Restore modified original live database'}
+  if((Get-FileHash -LiteralPath (Join-Path $restoredDir 'MigrationOriginals/preview-state.json') -Algorithm SHA256).Hash -ne $historyHash){throw 'Restore lost original JSON'}
+  Checkpoint 'sqlite-restore-previous-with-full-archive'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
