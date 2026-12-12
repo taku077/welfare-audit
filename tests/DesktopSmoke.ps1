@@ -48,9 +48,9 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
 New-Item -ItemType Directory -Force artifacts | Out-Null
 $script:p=$null; $script:w=$null
-function Start-App([string]$Month='2032-03',[string]$Preference='',[bool]$Resize=$true) {
-  $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
-  if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
+function Start-App([string]$Month='2032-03',[string]$Preference='',[bool]$Resize=$true,[bool]$Normal=$false) {
+  $arguments=@('--month',$Month)
+  if(!$Normal){$arguments+=@('--data-dir',('"{0}"' -f $data));if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}}
   $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,([int]$script:p.Id))
   for($i=0;$i -lt 60;$i++){
@@ -84,10 +84,13 @@ function Click([string]$id){
   Start-Sleep -Milliseconds 300
 }
 function Assert-VisibleStoragePath([string]$expected,[string]$pref){
+  $scroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if($scroll.Current.VerticallyScrollable){$scroll.SetScrollPercent(-1,100)}
   $deadline=[DateTime]::UtcNow.AddSeconds(15)
   do {
-    $shown=(Find 'storagePath').Current.Name
-    if($shown -ceq $expected -and [IO.File]::ReadAllText($pref) -ceq $expected){return}
+    $element=Find 'storagePath'
+    $shown=$element.Current.Name
+    if(!$element.Current.IsOffscreen -and $shown -ceq $expected -and [IO.File]::ReadAllText($pref) -ceq $expected){return}
     Start-Sleep -Milliseconds 250
   }while([DateTime]::UtcNow -lt $deadline)
   throw "Settings path not refreshed without save: $shown"
@@ -670,6 +673,53 @@ try{
   if((Get-FileHash ($live+'.bak') -Algorithm SHA256).Hash -ne $backupHash){throw 'GUI recovery changed original backup'}
   if((Get-FileHash $oldPath -Algorithm SHA256).Hash -ne $before){throw 'GUI recovery changed original legacy record'}
   Write-Host 'PASS: actual WPF input, recalculation, navigation, persistence, verified-rate profile, isolated legacy import, backup recovery, GUI folder switching, open, import and legacy monthly recovery'
+  # Test real startup preferences ONLY on a disposable GitHub-hosted Windows runner.
+  if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Normal profile test requires a disposable hosted runner'}
+  $profileRoot=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'WelfareAudit'
+  if(Test-Path -LiteralPath $profileRoot){throw 'Refusing to test on an existing profile'}
+  $normalParent=Join-Path $env:RUNNER_TEMP ('welfare-normal-'+[Guid]::NewGuid())
+  New-Item -ItemType Directory -Path $normalParent | Out-Null
+  $normalPref=Join-Path $profileRoot 'wpf-storage-location.txt'
+  Start-App '2032-03' '' $true $true
+  Set-Field 'notice' '67890'
+  Click 'save'
+  if(!(Test-Path -LiteralPath $normalPref)){throw 'Normal startup preference missing'}
+  Click 'nav3'
+  Click 'changeStorage'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $normalParent
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Start-Sleep -Milliseconds 700
+  $normalChosen=[IO.File]::ReadAllText($normalPref)
+  if((Split-Path -Parent $normalChosen) -ne $normalParent){throw 'Normal GUI storage selection failed'}
+  Assert-VisibleStoragePath $normalChosen $normalPref
+  $normalRenamed=Join-Path $normalParent '実使用設定 リネーム'
+  Move-Item -LiteralPath $normalChosen -Destination $normalRenamed
+  Assert-VisibleStoragePath $normalRenamed $normalPref
+  Capture 'storage-normal-live-rename'
+  $normalState=Join-Path $normalRenamed 'preview-state.json'
+  $beforeHash=(Get-FileHash -LiteralPath $normalState -Algorithm SHA256).Hash
+  $script:p.Refresh()
+  $cpuBefore=$script:p.TotalProcessorTime.TotalMilliseconds
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  Start-Sleep -Seconds 12
+  $script:p.Refresh()
+  $cpuMs=$script:p.TotalProcessorTime.TotalMilliseconds-$cpuBefore
+  $cpuPct=100*$cpuMs/$clock.Elapsed.TotalMilliseconds
+  Write-Host ("Idle storage polling CPU: {0:N3}% of one logical CPU, elapsed={1:N0}ms, CPU={2:N1}ms" -f $cpuPct,$clock.Elapsed.TotalMilliseconds,$cpuMs)
+  if($cpuPct -gt 2){throw 'Idle CPU exceeds 2 percent of one logical CPU'}
+  if((Get-FileHash -LiteralPath $normalState -Algorithm SHA256).Hash -ne $beforeHash){throw 'Idle polling modified data'}
+  Stop-App
+  $normalNewParent=$normalParent+'-renamed'
+  Move-Item -LiteralPath $normalParent -Destination $normalNewParent
+  $normalRenamed=Join-Path $normalNewParent '実使用設定 リネーム'
+  Start-App '2032-03' '' $true $true
+  Assert-Field 'notice' '67890'
+  Click 'nav3'
+  Assert-VisibleStoragePath $normalRenamed $normalPref
+  Capture 'storage-normal-restart'
+  if(Test-Path -LiteralPath $normalParent){throw 'Old normal parent recreated'}
+  Stop-App
+  Write-Host 'PASS: normal startup preference, GUI-selected rename while idle, parent rename after shutdown, idle CPU and data preservation'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
