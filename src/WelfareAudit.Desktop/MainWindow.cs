@@ -116,7 +116,7 @@ public sealed class MainWindow : Window
         var footer=new DockPanel{Background=white,LastChildFill=true,Margin=new Thickness(0),Height=46};saveFooter=footer;
         var save=Btn("今すぐ保存","save",()=>Save());save.Background=ink;save.Foreground=white;save.Margin=new(8,5,20,5);
         DockPanel.SetDock(save,Dock.Right);footer.Children.Add(save);
-        savedMessage.Text="入力はこの版専用の保存先に自動保存";savedMessage.FontSize=12;savedMessage.Foreground=muted;savedMessage.Margin=new(20,0,0,0);savedMessage.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(savedMessage);
+        AutomationProperties.SetAutomationId(savedMessage,"storageFooterMessage");savedMessage.Text="入力はこの版専用の保存先に自動保存";savedMessage.FontSize=12;savedMessage.Foreground=muted;savedMessage.Margin=new(20,0,0,0);savedMessage.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(savedMessage);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;scroll.Content=page;AutomationProperties.SetAutomationId(scroll,"pageScroll");
         page.Margin=new(24,4,24,16);root.Children.Add(scroll);
@@ -806,6 +806,7 @@ public sealed class MainWindow : Window
             (File.Exists(locationPreference)&&!File.ReadAllText(locationPreference).Trim().Equals(store.Folder,StringComparison.Ordinal))))
             Store.RememberFolder(locationPreference,store.Folder);
         if(storagePathText is not null&&storagePathText.Text!=store.Folder)storagePathText.Text=store.Folder;
+        if(savedMessage.Text.StartsWith("保存先：",StringComparison.Ordinal))savedMessage.Text="保存先："+store.Folder;
         if(storageTrackingError is not null&&status.Text==storageTrackingError)status.Text="保存先を確認しました";
         storageTrackingError=null;
     }
