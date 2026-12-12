@@ -796,8 +796,20 @@ public sealed class MainWindow : Window
     {
         try
         {
-            bool relocated=store.RefreshFolder();
-            if(relocated&&locationPreference is not null)Store.RememberFolder(locationPreference,store.Folder);
+            try
+            {
+                store.RefreshFolder();
+                if(locationPreference is not null&&File.Exists(store.PathName)&&
+                    ((normalStartup&&!File.Exists(locationPreference))||
+                    (File.Exists(locationPreference)&&!File.ReadAllText(locationPreference).Trim().Equals(store.Folder,StringComparison.OrdinalIgnoreCase))))
+                    Store.RememberFolder(locationPreference,store.Folder);
+            }
+            catch(IOException ex) when(!dirty)
+            {
+                // No unsaved data: allow navigation, closing and direct selection
+                // of an existing folder, but never create an empty replacement.
+                status.Text="保存先の確認が必要："+ex.Message;return true;
+            }
             if(!dirty)return true;
             store.PreserveRecordedRates();
             string description;try{description=Calculate();}catch(FormatException){description="入力値の確認が必要（未確定）";}catch(OverflowException){description="金額範囲の確認が必要（未確定）";}
