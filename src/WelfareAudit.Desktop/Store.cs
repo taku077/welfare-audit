@@ -233,6 +233,7 @@ public sealed class Store
     // overwrite a folder selected by the user, and never remove the original.
     public void CopyToNewFolder(string destination)
     {
+        RefreshFolder();
         var source=Path.TrimEndingDirectorySeparator(Folder);
         destination=Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
         static bool Below(string a,string b)=>a.Equals(b,StringComparison.OrdinalIgnoreCase)||
@@ -275,7 +276,7 @@ public sealed class Store
     public void Save()
     {
         RefreshFolder();
-        Directory.CreateDirectory(Folder);
+        if(!hadData&&folderId is null)Directory.CreateDirectory(Folder);
         folderId??=DirectoryId(Folder);
         string temp=PathName+".tmp";
         using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
