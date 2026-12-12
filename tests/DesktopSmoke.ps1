@@ -105,14 +105,27 @@ function Assert-NavFill([string]$id,[int]$expected){
   $p=Read-ScreenPixel ([int]($r.Left+5)) ([int]($r.Top+$r.Height/2))
   if([Math]::Abs([int]$p.R-$expected) -gt 4 -or [Math]::Abs([int]$p.G-$expected) -gt 4 -or [Math]::Abs([int]$p.B-$expected) -gt 4){throw "Navigation fill mismatch: $id $p expected $expected"}
 }
-function Read-PeriodPixels([string]$id){
+function Assert-PeriodOutline([string]$id){
+  # Inspect just the top/bottom border and adjacent margin, not the text.
+  # Date changes can shift fractional layout coordinates and text antialiasing.
   $r=(Find $id).Current.BoundingRectangle
-  $bmp=New-Object Drawing.Bitmap(([int]$r.Width+8),([int]$r.Height+8))
+  $left=[int][Math]::Ceiling($r.Left+$r.Width*0.25)
+  $right=[int][Math]::Floor($r.Right-$r.Width*0.25)
+  $top=[int][Math]::Floor($r.Top)-3
+  $bottom=[int][Math]::Ceiling($r.Bottom)+3
+  $width=$right-$left+1
+  $height=$bottom-$top+1
+  $bmp=New-Object Drawing.Bitmap($width,$height)
   $g=[Drawing.Graphics]::FromImage($bmp)
   try{
-    $g.CopyFromScreen(([int]$r.Left-4),([int]$r.Top-4),0,0,$bmp.Size)
-    $mem=New-Object IO.MemoryStream
-    try{$bmp.Save($mem,[Drawing.Imaging.ImageFormat]::Png);return [Convert]::ToBase64String($mem.ToArray())}finally{$mem.Dispose()}
+    $g.CopyFromScreen($left,$top,0,0,$bmp.Size)
+    for($y=0;$y -lt $height;$y++){
+      if($y -gt 4 -and $y -lt ($height-5)){continue}
+      for($x=0;$x -lt $width;$x++){
+        $p=$bmp.GetPixel($x,$y)
+        if($p.R -lt 180 -or $p.G -lt 180 -or $p.B -lt 180){throw "Unexpected dark focus outline: $id pixel $x,$y $p"}
+      }
+    }
   }finally{$g.Dispose();$bmp.Dispose()}
 }
 function Assert-VisibleStoragePath([string]$expected,[string]$pref){
@@ -286,7 +299,7 @@ try{
     $r=(Find $id).Current.BoundingRectangle
     $x=[int]($r.Left+$r.Width/2);$y=[int]($r.Top+$r.Height/2)
     Move-CursorAway
-    $beforePixels=Read-PeriodPixels $id
+    Assert-PeriodOutline $id
     Mouse-ClickAt $x ([int]($r.Top-3))
     Assert-Text 'displayMonth' $old
     Mouse-ClickAt $x ([int]($r.Bottom+3))
@@ -294,8 +307,10 @@ try{
     Mouse-ClickAt $x $y
     Assert-Text 'displayMonth' $expected
     Move-CursorAway
-    $afterPixels=Read-PeriodPixels $id
-    if($beforePixels -cne $afterPixels){throw "Unexpected persistent visual change after mouse click: $id"}
+    Capture ("navigation-after-"+$id)
+    Assert-PeriodOutline $id
+    $after=(Find $id).Current.BoundingRectangle
+    if([Math]::Abs($after.Height-$r.Height) -gt 1){throw "Period button height changed after click: $id"}
   }
   Capture 'navigation-settings-after-click'
   $r=(Find 'nav1').Current.BoundingRectangle
