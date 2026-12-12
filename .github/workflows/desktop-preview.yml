@@ -75,7 +75,7 @@ jobs:
           & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./local-test/Run-LocalTest.ps1
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
           $result=Get-Content ./local-test/WelfareAudit-TestResult.json -Raw | ConvertFrom-Json
-          if($result.result -ne 'PASS' -or @($result.checks).Count -ne 23 -or $result.filesChecked -ne 1 -or $result.workerExitCode -ne 0){throw 'Incomplete local compatibility result'}
+          if($result.result -ne 'PASS' -or @($result.checks).Count -ne 26 -or $result.filesChecked -ne 1 -or $result.workerExitCode -ne 0){throw 'Incomplete local compatibility result'}
           Write-Host ($result | ConvertTo-Json -Depth 8)
       - name: Upload local test report
         if: always()
