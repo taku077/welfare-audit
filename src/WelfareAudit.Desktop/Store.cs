@@ -396,6 +396,36 @@ public sealed class Store
         }
         finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
+    // Normal startup uses SQLite. Existing JSON remains in its original folder.
+    // A verified sibling candidate is selected only after migration succeeds.
+    public static Store OpenForNormalUse(string folder,string preferenceFile)
+    {
+        folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        string json=Path.Combine(folder,"preview-state.json");
+        string database=Path.Combine(folder,HistoryDatabase.FileName);
+        if(File.Exists(database))return new Store(folder);
+        if(File.Exists(json))
+        {
+            // Prevent writes/replacement of the original JSON during candidate creation
+            // and preference publication on Windows.
+            using var original=File.OpenRead(json);
+            string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+            var parent=Path.GetDirectoryName(folder)??throw new IOException("保存先の親フォルダーが見つかりません。");
+            var destination=Path.Combine(parent,"WelfareAudit-SQLite-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..8]);
+            CreateDatabaseCandidate(folder,destination);
+            var candidate=new Store(destination);
+            if(HistoryDatabase.Hash(Path.Combine(destination,"MigrationOriginals","preview-state.json"))!=hash)
+                throw new IOException("移行元の照合に失敗しました。元の保存先は変更していません。");
+            RememberFolder(preferenceFile,destination);
+            return candidate;
+        }
+        if(File.Exists(json+".bak"))throw new IOException("保存データが見つかりません。バックアップがあるため新規作成を中止しました。");
+        Directory.CreateDirectory(folder);
+        HistoryDatabase.CreateEmpty(database);
+        var created=new Store(folder);
+        RememberFolder(preferenceFile,folder);
+        return created;
+    }
     public void Save()
     {
         RefreshFolder();
