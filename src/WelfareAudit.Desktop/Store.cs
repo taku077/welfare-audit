@@ -48,8 +48,48 @@ public sealed class Store
         if(handle.IsInvalid||!GetFileInformationByHandleEx(handle,18,out var id,(uint)Marshal.SizeOf<DirectoryFileId>()))return null;
         return $"{id.VolumeSerial:X16}:{id.IdLow:X16}:{id.IdHigh:X16}";
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdDescriptor
+    {
+        public uint Size;
+        public int Type;
+        public ulong Low,High;
+    }
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern SafeFileHandle OpenFileById(SafeFileHandle volume,ref FileIdDescriptor id,uint access,uint share,IntPtr security,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle,System.Text.StringBuilder path,uint length,uint flags);
+    private static string? FindById(string oldPath,string id)
+    {
+        if(!OperatingSystem.IsWindows())return null;
+        var fields=id.Split(':');
+        if(fields.Length!=3||!ulong.TryParse(fields[1],System.Globalization.NumberStyles.HexNumber,null,out var low)||
+            !ulong.TryParse(fields[2],System.Globalization.NumberStyles.HexNumber,null,out var high))return null;
+        var root=Path.GetPathRoot(oldPath);
+        if(root is null||root.Length!=3||root[1]!=':')return null;
+        using var volume=CreateFileW(root,0,7,IntPtr.Zero,3,0x02000000,IntPtr.Zero);
+        if(volume.IsInvalid)return null;
+        // NTFS uses the 64-bit identifier; ReFS uses the extended identifier.
+        foreach(var type in high==0?new[]{0,2}:new[]{2})
+        {
+            var descriptor=new FileIdDescriptor{Size=(uint)Marshal.SizeOf<FileIdDescriptor>(),Type=type,Low=low,High=high};
+            using var handle=OpenFileById(volume,ref descriptor,0,7,IntPtr.Zero,0x02000000);
+            if(handle.IsInvalid)continue;
+            var buffer=new System.Text.StringBuilder(32768);
+            var length=GetFinalPathNameByHandleW(handle,buffer,(uint)buffer.Capacity,0);
+            if(length==0||length>=buffer.Capacity)continue;
+            var path=buffer.ToString();
+            if(path.StartsWith(@"\\?\UNC\",StringComparison.OrdinalIgnoreCase))path=@"\\"+path[8..];
+            else if(path.StartsWith(@"\\?\",StringComparison.Ordinal))path=path[4..];
+            if(Directory.Exists(path)&&DirectoryId(path)==id&&File.Exists(Path.Combine(path,"preview-state.json")))
+                return Path.TrimEndingDirectorySeparator(path);
+        }
+        return null;
+    }
     private static string? RenamedFolder(string oldPath,string id)
     {
+        var direct=FindById(oldPath,id);
+        if(direct is not null)return direct;
         var parent=Path.GetDirectoryName(oldPath);
         if(parent is null||!Directory.Exists(parent))return null;
         try
