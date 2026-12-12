@@ -324,10 +324,16 @@ try{
   Click 'reportTab1'
   if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Column width lost after tab switch'}
   Click 'reportTab2'
+  Assert-Text 'actualListDueGuide' '提出目安：毎月10日まで'
+  $guide=(Find 'actualListDueGuide').Current
+  $titleBounds=$script:w.Current.BoundingRectangle
+  if($guide.IsOffscreen -or $guide.BoundingRectangle.Right -gt $titleBounds.Right -or $guide.BoundingRectangle.Width -lt 100){throw 'Salary submission guide not visible at narrow width'}
   $null=Assert-ReportDrag 'a' 3
   $null=Assert-ReportDrag 'a' 5 'done'
   Capture 'salary-narrow-after-resize'
   Click 'reportTab1'
+  $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$guideCondition)){throw 'Salary guide leaked into forecast list'}
   if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Salary resize changed forecast column layout'}
   if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,[int]$originalWindow.Left,[int]$originalWindow.Top,[int]$originalWindow.Width,[int]$originalWindow.Height,0x0040)){throw 'Window restore failed'}
   Start-Sleep -Milliseconds 400
