@@ -6,6 +6,8 @@
   <ItemGroup><ProjectReference Include="../../src/WelfareAudit.Core/WelfareAudit.Core.csproj" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/WelfareAudit.Desktop/Store.cs" Link="Store.cs" />
+    <Compile Include="../../src/WelfareAudit.Desktop/HistoryDatabase.cs" Link="HistoryDatabase.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <Compile Include="../../src/WelfareAudit.Desktop/LegacyImport.cs" Link="LegacyImport.cs" />
   </ItemGroup>
 </Project>
