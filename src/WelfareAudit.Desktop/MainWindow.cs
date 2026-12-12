@@ -362,9 +362,11 @@ public sealed class MainWindow : Window
         var details=GridCols(1,1);
         foreach(var (index,caption) in new[]{(0,"精算後支給額の差額"),(1,"総支給額の差額")})
         {
-            var label=T(caption,13,true);label.Margin=new(0,1,15,0);
-            // Preserve the height of the former first row, including its output margins.
-            label.MinHeight=30;Put(details,label,index);
+            var p=new DockPanel{Margin=new(0,1,15,0)};
+            var label=T(caption,13,true);DockPanel.SetDock(label,Dock.Left);p.Children.Add(label);
+            // Reserve the old result's line box, so the approved row positions stay unchanged.
+            var spacer=T("0 円（一致）",15,true);spacer.Margin=new(0,5,0,5);spacer.Visibility=Visibility.Hidden;p.Children.Add(spacer);
+            Put(details,p,index);
         }
         diff.Children.Add(details);
         var aid=GridCols(1,1);
