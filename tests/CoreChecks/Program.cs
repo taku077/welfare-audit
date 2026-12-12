@@ -389,6 +389,26 @@ try
     Eq(oldCount+1,copiedDb.HistoryCount("2026-12"));
     Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(Path.Combine(sqliteCopy,"MigrationOriginals","preview-state.json"))));
     Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
+
+    // Verify legacy monthly recovery against the actual migrated SQLite store.
+    var sqlBeforeMonthRecovery=WelfareAudit.Desktop.HistoryDatabase.Hash(sqlitePath);
+    var sqliteMonthRecovery=Path.Combine(migrationRoot,"sqlite-month-recovery");
+    WelfareAudit.Desktop.LegacyImport.RestoreMonthCandidate(sql,monthBackup,"2026-12",sqliteMonthRecovery);
+    var sqlMonth=new WelfareAudit.Desktop.Store(sqliteMonthRecovery);
+    Eq(true,sqlMonth.UsesDatabase);
+    Eq("100000",sqlMonth.Get("2026-12","notice"));
+    Eq("",sqlMonth.Get("2026-12","sfGross"));
+    Eq("",sqlMonth.Get("2026-12","sfInsurance"));
+    Eq("25000",sqlMonth.Get("2026-11","fGross"));
+    Eq("29000",sqlMonth.Get("2026-12","fGross"));
+    Eq("654321",sqlMonth.Get("2027-01","notice"));
+    Eq(oldCount+2,sqlMonth.HistoryCount("2026-12"));
+    Eq(true,sqlMonth.HistoryPage("2026-12",0,50)[0].Description.Contains("旧版月別バックアップ"));
+    Eq(sqlBeforeMonthRecovery,WelfareAudit.Desktop.HistoryDatabase.Hash(sqlitePath));
+    Eq(true,dec.SequenceEqual(File.ReadAllBytes(monthBackup)));
+    var restoredLegacyFile=Directory.EnumerateFiles(Path.Combine(sqliteMonthRecovery,"RecoveryOriginals"),Path.GetFileName(monthBackup),SearchOption.AllDirectories).Single();
+    Eq(true,dec.SequenceEqual(File.ReadAllBytes(restoredLegacyFile)));
+    Console.WriteLine("PASS: legacy monthly recovery on migrated SQLite store preserves other months and original files");
 }
 finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
