@@ -590,6 +590,12 @@ public sealed class MainWindow : Window
         var words=new StackPanel();
         words.Children.Add(T(forecast?"見込み報告一覧":"給与明細報告一覧",19,true));
         words.Children.Add(T(forecast?"給与見込みの報告予定と報告済みの一覧です。":"給与明細の報告予定と報告済みの一覧です。",11,false,muted));
+        if(!forecast)
+        {
+            var guide=T("提出目安：毎月10日まで",12,true);
+            AutomationProperties.SetAutomationId(guide,"actualListDueGuide");
+            guide.Margin=new(0,2,0,0);words.Children.Add(guide);
+        }
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
