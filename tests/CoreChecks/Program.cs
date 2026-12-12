@@ -1,5 +1,19 @@
 using System.Text;
 using WelfareAudit.Core;
+// Child process deliberately killed by the parent while the real save transaction is open.
+if(args.Length==3&&args[0]=="--crash-save-fixture")
+{
+    var loaded=WelfareAudit.Desktop.HistoryDatabase.Load(args[1]);
+    loaded.State.Months["2026-12"]["notice"]="999999";
+    // Force several pages of data into the transaction, not just a tiny update.
+    for(int i=0;i<512;i++)
+        loaded.State.History.Add(new("2032-03-01 12:00:00","2026-12",new string('X',8192)));
+    WelfareAudit.Desktop.HistoryDatabase.SaveState(args[1],loaded.State,loaded.Revision,()=>{
+        File.WriteAllText(args[2],"ready");
+        System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
+    });
+    throw new Exception("Crash fixture should have been terminated");
+}
 int checks=0;
 void Eq<T>(T expected,T actual) { if(!EqualityComparer<T>.Default.Equals(expected,actual)) throw new Exception($"Expected {expected}, got {actual}"); checks++; }
 void Reject(Action a) { try { a(); } catch(FormatException) { checks++; return; } catch(InvalidDataException) { checks++; return; } throw new Exception("Expected rejection"); }
@@ -334,6 +348,40 @@ try
         cmd.CommandText="SELECT count(*) FROM history WHERE month='2026-12'";
         Eq((long)oldCount+1,Convert.ToInt64(cmd.ExecuteScalar()));
     }
+    // Kill a separate process after actual production UPDATE and INSERT, before COMMIT.
+    var crashCopy=Path.Combine(migrationRoot,"sqlite-crash");
+    sql.CopyToNewFolder(crashCopy);
+    var crashPath=Path.Combine(crashCopy,"welfare-state.sqlite3");
+    var ready=Path.Combine(migrationRoot,"crash-ready.txt");
+    var psi=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false};
+    if(Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet",StringComparison.OrdinalIgnoreCase))
+        psi.ArgumentList.Add(typeof(WelfareAudit.Desktop.Store).Assembly.Location);
+    psi.ArgumentList.Add("--crash-save-fixture");psi.ArgumentList.Add(crashPath);psi.ArgumentList.Add(ready);
+    using(var child=System.Diagnostics.Process.Start(psi)??throw new Exception("Could not start crash fixture"))
+    {
+        try{
+            var timeout=System.Diagnostics.Stopwatch.StartNew();
+            while(!File.Exists(ready)&&!child.HasExited&&timeout.ElapsedMilliseconds<30000)
+                System.Threading.Thread.Sleep(25);
+            Eq(true,File.Exists(ready));
+            Eq(true,File.Exists(crashPath+"-journal"));
+            Eq(false,child.HasExited);
+        }
+        finally{if(!child.HasExited)child.Kill();child.WaitForExit();}
+    }
+    var crashRecovered=new WelfareAudit.Desktop.Store(crashCopy);
+    Eq("111111",crashRecovered.Get("2026-12","notice"));
+    Eq(oldCount+1,crashRecovered.HistoryCount("2026-12"));
+    using(var recoveredConnection=WelfareAudit.Desktop.HistoryDatabase.Open(crashPath))
+    using(var check=recoveredConnection.CreateCommand()){
+        check.CommandText="PRAGMA integrity_check";Eq("ok",(string)check.ExecuteScalar()!);
+    }
+    crashRecovered.Set("2026-12","notice","333333");
+    crashRecovered.State.History.Add(new("2032-03-01 12:01:00","2026-12","Recovery save"));
+    crashRecovered.Save();
+    Eq("333333",new WelfareAudit.Desktop.Store(crashCopy).Get("2026-12","notice"));
+    Eq(oldCount+2,new WelfareAudit.Desktop.Store(crashCopy).HistoryCount("2026-12"));
+    Console.WriteLine("PASS: process killed before production transaction commit; data, history and subsequent save verified");
     string sqliteCopy=Path.Combine(migrationRoot,"sqlite-copy");
     sql.CopyToNewFolder(sqliteCopy);
     var copiedDb=new WelfareAudit.Desktop.Store(sqliteCopy);
