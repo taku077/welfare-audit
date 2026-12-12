@@ -103,7 +103,7 @@ public sealed class MainWindow : Window
                 scrollPositions[SelectedTab]=scroll.VerticalOffset;
                 if(ix<=2){tab=0;sub=ix;}else{tab=ix-2;sub=0;}
                 Render(scrollPositions.GetValueOrDefault(SelectedTab));
-            });AutomationProperties.SetName(b,names[i]);b.Padding=new(9,4,9,4);b.MinHeight=30;nav.Add(b);navbar.Children.Add(b);
+            });AutomationProperties.SetName(b,names[i]);b.Style=(Style)FindResource("TopNavigationButton");b.Padding=new(9,4,9,4);b.MinHeight=30;nav.Add(b);navbar.Children.Add(b);
         }
         header.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left,Child=navbar});
         header.Children.Add(new Border{Height=1,Background=line});
@@ -111,7 +111,7 @@ public sealed class MainWindow : Window
         var months=new StackPanel{Orientation=Orientation.Horizontal};
         months.Children.Add(PeriodButton("前年","yearPrev",()=>Move(-12)));
         months.Children.Add(PeriodButton("‹ 前月","monthPrev",()=>Move(-1)));
-        monthLabel.FontSize=15;monthLabel.FontWeight=FontWeights.Bold;monthLabel.Margin=new(8,0,14,0);monthLabel.VerticalAlignment=VerticalAlignment.Center;months.Children.Add(monthLabel);
+        AutomationProperties.SetAutomationId(monthLabel,"displayMonth");monthLabel.FontSize=15;monthLabel.FontWeight=FontWeights.Bold;monthLabel.Margin=new(8,0,14,0);monthLabel.VerticalAlignment=VerticalAlignment.Center;months.Children.Add(monthLabel);
         months.Children.Add(PeriodButton("翌月 ›","monthNext",()=>Move(1)));
         months.Children.Add(PeriodButton("翌年","yearNext",()=>Move(12)));
         DockPanel.SetDock(months,Dock.Right);bar.Children.Add(months);
@@ -180,20 +180,16 @@ public sealed class MainWindow : Window
     {
         var button=Btn(text,id,action);
         button.Style=(Style)FindResource("PeriodNavigationButton");
-        button.Background=Brushes.Transparent;button.BorderThickness=new(0);
-        button.Padding=new(0);button.MinHeight=34;
+        // The visible pill itself is the entire button. External margin preserves
+        // the existing 34-DIP toolbar row without an invisible 34-DIP hit target.
+        button.Background=white;button.BorderBrush=line;button.BorderThickness=new(1);
+        button.Height=22;button.MinHeight=22;
+        button.Padding=new(9,0,9,0);button.Margin=new(0,6,6,6);
         button.VerticalAlignment=VerticalAlignment.Center;
-        // Fixed user-requested 11 DIP font. Fit the border to the font,
-        // never shrink the font to fit the border. Keep the existing hit target.
-        var host=new Grid{Height=34,Background=Brushes.Transparent};
-        var outline=new Border{Height=22,CornerRadius=new(11),BorderBrush=line,
-            BorderThickness=new(1),Background=white,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
         var label=(TextBlock)button.Content;
-        button.Content=null;
         label.FontSize=11;label.TextWrapping=TextWrapping.NoWrap;
-        label.Margin=new(10,0,10,0);label.HorizontalAlignment=HorizontalAlignment.Center;
+        label.HorizontalAlignment=HorizontalAlignment.Center;
         label.VerticalAlignment=VerticalAlignment.Center;label.IsHitTestVisible=false;
-        host.Children.Add(outline);host.Children.Add(label);button.Content=host;
         return button;
     }
     private Button Btn(string text,string id,Action action){var b=new Button{Margin=new(0,0,6,0)};var label=new TextBlock{Text=text};label.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){Source=b});b.Content=label;AutomationProperties.SetName(b,text);AutomationProperties.SetAutomationId(b,id);b.Click+=(_,_)=>action();return b;}
@@ -267,7 +263,7 @@ public sealed class MainWindow : Window
             monthLabel.Text=YM(month);
             int selected=tab==0?sub:tab+2;
             title.Text=new[]{"当月にやること","見込み報告一覧","給与明細報告一覧","月別支給明細・検算","計算・変更履歴","設定"}[selected];
-            for(int i=0;i<nav.Count;i++){nav[i].Background=i==selected?ink:white;nav[i].Foreground=i==selected?white:ink;nav[i].BorderBrush=i==selected?ink:white;}
+            for(int i=0;i<nav.Count;i++){nav[i].Background=i==selected?B("#14000000"):Brushes.Transparent;nav[i].Foreground=ink;nav[i].BorderBrush=Brushes.Transparent;}
             bool forecast=tab==0&&sub!=0;
             normalHeader.Visibility=forecast?Visibility.Collapsed:Visibility.Visible;
             forecastHeader.Visibility=forecast?Visibility.Visible:Visibility.Collapsed;
