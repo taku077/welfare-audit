@@ -42,6 +42,9 @@ public sealed class MainWindow : Window
     private readonly Dictionary<string,TextBlock> outputs=new();
     private DateOnly month;
     private int tab=1, sub=0;
+    // Session-only actual vertical offsets, one per navigation tab.
+    private readonly Dictionary<int,double> scrollPositions=new();
+    private int SelectedTab=>tab==0?sub:tab+2;
     private bool dirty,building;
     private string lastError="";
     private readonly Brush ink=B("#18181B"), muted=B("#62626B"), line=B("#E4E4E7"), white=B("#FFFFFF");
@@ -97,7 +100,9 @@ public sealed class MainWindow : Window
         for(int i=0;i<names.Length;i++){
             int ix=i;var b=Btn(glyphs[i]+"  "+names[i],ids[i],()=>{
                 if(!Save())return;
-                if(ix<=2){tab=0;sub=ix;}else{tab=ix-2;sub=0;}Render();
+                scrollPositions[SelectedTab]=scroll.VerticalOffset;
+                if(ix<=2){tab=0;sub=ix;}else{tab=ix-2;sub=0;}
+                Render(scrollPositions.GetValueOrDefault(SelectedTab));
             });AutomationProperties.SetName(b,names[i]);b.Padding=new(9,4,9,4);b.MinHeight=30;nav.Add(b);navbar.Children.Add(b);
         }
         header.Children.Add(new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left,Child=navbar});
@@ -252,8 +257,8 @@ public sealed class MainWindow : Window
         box.TextChanged+=(_,_)=>{if(building)return;write(box.Text);Changed();};return box;
     }
     private void Changed(){dirty=true;status.Text="変更あり · 自動保存します";Refresh();timer.Stop();timer.Start();}
-    private void Move(int delta){if(!Save())return;month=month.AddMonths(delta);Render();}
-    private void Render()
+    private void Move(int delta){if(!Save())return;month=month.AddMonths(delta);scrollPositions.Clear();Render();}
+    private void Render(double verticalOffset=0)
     {
         building=true;try{
             if(resultCircle.Parent is Panel oldIconParent)oldIconParent.Children.Remove(resultCircle);
@@ -272,7 +277,13 @@ public sealed class MainWindow : Window
             forecastHeader.Children.Clear();
             if(forecast)BuildReportHeader(sub==1);
             if(tab==0)Tasks();else if(tab==1)AuditPage();else if(tab==2)History();else Settings();
-        }finally{building=false;}scroll.ScrollToTop();Refresh();
+        }finally{building=false;}
+        Refresh();
+        // Layout must reflect the newly built page before clamping to its extent.
+        // Restore before the dispatcher paints; no timer or persisted preference.
+        if(IsLoaded)scroll.UpdateLayout();
+        scroll.ScrollToVerticalOffset(Math.Max(0,verticalOffset));
+        if(IsLoaded)scroll.UpdateLayout();
     }
     private void Field(Panel p,string label,string id,string initial,Action<string> setter,bool num=true)
     {p.Children.Add(T(label,13,false,muted));p.Children.Add(Input(id,initial,setter,num));}
@@ -547,11 +558,11 @@ public sealed class MainWindow : Window
             AutomationProperties.SetAutomationId(box,id);return box;
         }
         var years=Filter(forecast?"forecastYearFilter":"actualYearFilter",136,choices.Select(x=>x.Text).ToArray(),selected);
-        years.SelectionChanged+=(_,_)=>{if(building||years.SelectedIndex<0)return;var option=choices[years.SelectedIndex];if(forecast){forecastDisplayYear=option.Year;forecastDisplayRange=option.Range;}else{actualDisplayYear=option.Year;actualDisplayRange=option.Range;}Render();};
+        years.SelectionChanged+=(_,_)=>{if(building||years.SelectedIndex<0)return;var option=choices[years.SelectedIndex];if(forecast){forecastDisplayYear=option.Year;forecastDisplayRange=option.Range;}else{actualDisplayYear=option.Year;actualDisplayRange=option.Range;}scrollPositions.Remove(SelectedTab);Render();};
         filters.Children.Add(T("表示年度",11,false,muted));years.Margin=new(8,0,18,0);filters.Children.Add(years);
         filters.Children.Add(T("表示",11,false,muted));
         var states=Filter(forecast?"forecastStatusFilter":"actualStatusFilter",128,new[]{"すべての報告","報告予定","報告済み"},forecast?reportFilter:actualReportFilter);
-        states.Margin=new(8,0,0,0);states.SelectionChanged+=(_,_)=>{if(building||states.SelectedIndex<0)return;if(forecast)reportFilter=states.SelectedIndex;else actualReportFilter=states.SelectedIndex;Render();};
+        states.Margin=new(8,0,0,0);states.SelectionChanged+=(_,_)=>{if(building||states.SelectedIndex<0)return;if(forecast)reportFilter=states.SelectedIndex;else actualReportFilter=states.SelectedIndex;scrollPositions.Remove(SelectedTab);Render();};
         filters.Children.Add(states);DockPanel.SetDock(filters,Dock.Right);forecastHeader.Children.Add(filters);
         var heading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var headingIcon=ReportIcon("document",18);headingIcon.Margin=new(0,0,17,0);heading.Children.Add(headingIcon);
@@ -647,7 +658,7 @@ public sealed class MainWindow : Window
                 Cell((trips==""?"未定":trips+"回")+(transit==""?"":"（"+shownTransit+"円）"),6,12);
                 var workerName=M(p+"Worker",d);
                 Cell(workerName==""?"未設定":workerName,7,12);
-                void Edit(){if(Save()){month=d;sub=0;Render();}}
+                void Edit(){if(Save()){if(month!=d)scrollPositions.Clear();else scrollPositions[SelectedTab]=scroll.VerticalOffset;month=d;sub=0;scrollPositions.Remove(SelectedTab);Render();}}
                 {
                     var edit=Btn("⋯","edit"+p+Key(d),()=>{});
                     edit.BorderThickness=new(0);edit.BorderBrush=Brushes.Transparent;edit.Background=white;
@@ -784,7 +795,7 @@ public sealed class MainWindow : Window
             }
             var next=new Store(destination);
             if(locationPreference is not null)Store.RememberFolder(locationPreference,destination);
-            store=next;dirty=false;lastError="";
+            store=next;dirty=false;lastError="";scrollPositions.Clear();
             Render();
             status.Text="保存先を切り替えました";
             savedMessage.Text="保存先："+store.Folder;savedMessage.Foreground=muted;
