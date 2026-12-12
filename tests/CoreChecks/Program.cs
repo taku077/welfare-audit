@@ -277,7 +277,51 @@ try
     RejectIo(()=>WelfareAudit.Desktop.LegacyImport.RestoreMonthCandidate(imported,monthBackup,"2026-12",monthRecovery));
     Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
 
-
+    // Exercise the production Store, not a substitute SQLite prototype.
+    string sqlite=Path.Combine(migrationRoot,"sqlite-candidate");
+    WelfareAudit.Desktop.Store.CreateDatabaseCandidate(destination,sqlite);
+    var sql=new WelfareAudit.Desktop.Store(sqlite);
+    Eq(true,sql.UsesDatabase);
+    Eq("123456",new WelfareAudit.Desktop.Store(copy).Get("2026-12","notice"));
+    Eq(imported.Get("2026-12","notice"),sql.Get("2026-12","notice"));
+    Eq(imported.HistoryCount("2026-12"),sql.HistoryCount("2026-12"));
+    Eq(true,imported.HistoryPage("2026-12",0,50).Select(x=>x.Description).SequenceEqual(sql.HistoryPage("2026-12",0,50).Select(x=>x.Description)));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(Path.Combine(sqlite,"MigrationOriginals","preview-state.json"))));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
+    RejectIo(()=>WelfareAudit.Desktop.Store.CreateDatabaseCandidate(destination,sqlite));
+    var stale=new WelfareAudit.Desktop.Store(sqlite);
+    var oldNotice=sql.Get("2026-12","notice");
+    int oldCount=sql.HistoryCount("2026-12");
+    sql.Set("2026-12","notice","111111","役所通知額");
+    sql.State.History.Add(new("2032-03-01 12:00:00","2026-12","変更テスト"));
+    sql.Save();
+    Eq(0,sql.State.History.Count);
+    Eq(oldCount+1,sql.HistoryCount("2026-12"));
+    stale.Set("2026-12","notice","222222");
+    RejectIo(()=>stale.Save());
+    Eq("111111",new WelfareAudit.Desktop.Store(sqlite).Get("2026-12","notice"));
+    Eq(oldCount+1,new WelfareAudit.Desktop.Store(sqlite).HistoryCount("2026-12"));
+    string sqlitePath=sql.PathName;
+    string beforeRestore=WelfareAudit.Desktop.HistoryDatabase.Hash(sqlitePath);
+    string restoredSqlite=Path.Combine(migrationRoot,"sqlite-restored");
+    WelfareAudit.Desktop.Store.RestoreBackupCandidate(sqlite,restoredSqlite);
+    var restoredDb=new WelfareAudit.Desktop.Store(restoredSqlite);
+    Eq(oldNotice,restoredDb.Get("2026-12","notice"));
+    Eq(oldCount,restoredDb.HistoryCount("2026-12"));
+    Eq(beforeRestore,WelfareAudit.Desktop.HistoryDatabase.Hash(sqlitePath));
+    var archivedDb=Directory.EnumerateFiles(Path.Combine(restoredSqlite,"RecoveryOriginals"),"previous-current.sqlite3",SearchOption.AllDirectories).Single();
+    using(var archivedConnection=WelfareAudit.Desktop.HistoryDatabase.Open(archivedDb))
+    using(var cmd=archivedConnection.CreateCommand()){
+        cmd.CommandText="SELECT count(*) FROM history WHERE month='2026-12'";
+        Eq((long)oldCount+1,Convert.ToInt64(cmd.ExecuteScalar()));
+    }
+    string sqliteCopy=Path.Combine(migrationRoot,"sqlite-copy");
+    sql.CopyToNewFolder(sqliteCopy);
+    var copiedDb=new WelfareAudit.Desktop.Store(sqliteCopy);
+    Eq("111111",copiedDb.Get("2026-12","notice"));
+    Eq(oldCount+1,copiedDb.HistoryCount("2026-12"));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(Path.Combine(sqliteCopy,"MigrationOriginals","preview-state.json"))));
+    Eq(true,priorMonthState.SequenceEqual(File.ReadAllBytes(livePath)));
 }
 finally{Directory.Delete(migrationRoot,true);}
 Console.WriteLine($"PASS: {checks} synthetic core/legacy checks");
