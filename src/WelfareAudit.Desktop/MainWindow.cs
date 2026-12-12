@@ -39,6 +39,9 @@ public sealed class MainWindow : Window
     private int? actualDisplayYear;
     private int actualDisplayRange;
     private int actualReportFilter;
+    // Independent column proportions for the two report tabs, retained during this session.
+    private readonly double[] forecastColumnWidths={.95,1.07,1.29,1.31,1,1.28,1.17,1.15,.45};
+    private readonly double[] actualColumnWidths={.95,1.07,1.29,1.31,1,1.28,1.17,1.15,.45};
     private readonly Dictionary<string,TextBlock> outputs=new();
     private DateOnly month;
     private int tab=1, sub=0;
@@ -603,12 +606,19 @@ public sealed class MainWindow : Window
     {
         if(sub!=0){ForecastWorkerLine();ReportList(sub==1);return;}
         page.Children.Add(T(YM(month)+"の報告予定・提出状況",14,false,muted));
+        string due=$"{month.Month}月10日";
+        var dueText=T("報告の目安日："+due,14,true);
+        AutomationProperties.SetAutomationId(dueText,"reportDueGuide");
+        dueText.Margin=new(0,2,0,2);page.Children.Add(dueText);
         var worker=Card("担当ケースワーカー");SettingField(worker,"現在の担当者（変更まで保存）","worker",false);
         foreach(bool forecast in new[]{false,true})
         {
             string p=forecast?"f":"a";var work=month.AddMonths(forecast?-1:-2);var pay=month.AddMonths(forecast?0:-1);
             var c=Card(forecast?"給与見込み報告":"給与明細提出");
             c.Children.Add(T($"{YM(work)}勤務分（{Pay(pay)}） → {YM(month.AddMonths(1))}支給",16,true));
+            var guide=T((forecast?"報告目安：":"提出目安：")+due+(forecast?"":"まで"),13,false,muted);
+            AutomationProperties.SetAutomationId(guide,p+"DueGuide");
+            guide.Margin=new(0,4,0,0);c.Children.Add(guide);
             var ck=new CheckBox{Content="報告完了",IsChecked=M(p+"Done")=="1",Margin=new(0,10,0,8)};
             AutomationProperties.SetAutomationId(ck,p+"Done");ck.Checked+=(_,_)=>{store.Set(Key(month),p+"Done","1",(forecast?"給与見込み":"給与明細")+"：報告完了");if(M(p+"Worker")=="")store.Set(Key(month),p+"Worker",S("worker"),(forecast?"給与見込み":"給与明細")+"：報告時の担当者");Changed();};ck.Unchecked+=(_,_)=>{store.Set(Key(month),p+"Done","0",(forecast?"給与見込み":"給与明細")+"：報告完了");Changed();};c.Children.Add(ck);
             var g=GridCols(1,1);var l=new StackPanel{Margin=new(0,0,12,0)};var r=new StackPanel{Margin=new(12,0,0,0)};
@@ -633,6 +643,55 @@ public sealed class MainWindow : Window
         for(int i=0;i<monthsToShow;i++){var d=new DateOnly(viewYear,1,1).AddMonths(i);if(new[]{"Date","Plan","Gross","Done","Memo"}.Any(f=>M(p+f,d)!=""))dates.Add(d);}
         bool Within(DateOnly d)=>d.Year==viewYear||(range==0&&d.Year==viewYear+1);
         var next=month.AddMonths(1);if(Within(month)&&!dates.Contains(month))dates.Add(month);if(Within(next)&&!dates.Contains(next))dates.Add(next);
+        var widths=forecast?forecastColumnWidths:actualColumnWidths;
+        var grids=new List<Grid>();
+        Grid ReportColumns()
+        {
+            var g=GridCols(widths);grids.Add(g);return g;
+        }
+        // One shared set of star proportions for every row and both section headers.
+        // Moving a divider reallocates only the two neighbouring columns.
+        void AddDivider(Grid header,int index,string group)
+        {
+            var thumb=new System.Windows.Controls.Primitives.Thumb{
+                Width=10,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Stretch,
+                Margin=new(0,0,-5,0),Cursor=System.Windows.Input.Cursors.SizeWE,Focusable=false
+            };
+            AutomationProperties.SetAutomationId(thumb,"reportResize-"+p+"-"+group+"-"+index);
+            AutomationProperties.SetName(thumb,"列幅を調整 "+(index+1));
+            thumb.ToolTip="左右にドラッグして列幅を調整";
+            var hit=new FrameworkElementFactory(typeof(Border));
+            hit.SetValue(Border.BackgroundProperty,Brushes.Transparent);
+            var rule=new FrameworkElementFactory(typeof(Border));
+            rule.SetValue(Border.BackgroundProperty,line);
+            rule.SetValue(FrameworkElement.WidthProperty,1d);
+            rule.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
+            hit.AppendChild(rule);
+            thumb.Template=new ControlTemplate(typeof(System.Windows.Controls.Primitives.Thumb)){VisualTree=hit};
+            double startX=0,startLeft=0,startRight=0,startWeight=0;
+            thumb.DragStarted+=(_,_)=>{
+                startX=System.Windows.Input.Mouse.GetPosition(page).X;
+                startLeft=header.ColumnDefinitions[index].ActualWidth;
+                startRight=header.ColumnDefinitions[index+1].ActualWidth;
+                startWeight=widths[index]+widths[index+1];
+            };
+            thumb.DragDelta+=(_,_)=>{
+                double total=startLeft+startRight;if(total<=0)return;
+                double delta=System.Windows.Input.Mouse.GetPosition(page).X-startX;
+                // Do not shrink a column beyond a usable minimum, or force an
+                // already narrow window to expand. The operation column is fixed.
+                double minLeft=Math.Min(startLeft,index==0?75:44);
+                double minRight=Math.Min(startRight,44);
+                double left=Math.Clamp(startLeft+delta,minLeft,total-minRight);
+                widths[index]=startWeight*left/total;
+                widths[index+1]=startWeight-widths[index];
+                foreach(var g in grids){
+                    g.ColumnDefinitions[index].Width=new GridLength(widths[index],GridUnitType.Star);
+                    g.ColumnDefinitions[index+1].Width=new GridLength(widths[index+1],GridUnitType.Star);
+                }
+            };
+            Panel.SetZIndex(thumb,10);Put(header,thumb,index);
+        }
         foreach(bool done in new[]{false,true})
         {
             if(stateFilter==1&&done||stateFilter==2&&!done)continue;
@@ -645,14 +704,17 @@ public sealed class MainWindow : Window
                 heading.Children.Add(T((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）",15,true));
                 card.Children.Add(heading);
             }
-            Grid ReportColumns()=>GridCols(.95,1.07,1.29,1.31,1,1.28,1.17,1.15,.45);
-            var header=ReportColumns();int col=0;
+            string group=done?"done":"plan";
+            var header=ReportColumns();header.MinHeight=19;int col=0;
             foreach(var label in new[]{"状況","報告日・予定日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
             {
                 var heading=T(label=="操作"?"":label,11,false,muted);
-                heading.Margin=new(14,0,0,0);
+                heading.Margin=new(col==0?14:6,0,3,0);
+                heading.TextWrapping=TextWrapping.NoWrap;heading.TextTrimming=TextTrimming.CharacterEllipsis;heading.ToolTip=label;
+                AutomationProperties.SetAutomationId(heading,"reportHead-"+p+"-"+group+"-"+col);
                 Put(header,heading,col++);
             }
+            for(int i=0;i<7;i++)AddDivider(header,i,group);
             header.Margin=new(0,0,0,1);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
@@ -663,7 +725,7 @@ public sealed class MainWindow : Window
                 state.Children.Add(badge);state.Children.Add(T(done?"報告済み":"報告予定",11,true));
                 Put(row,state,0);
                 string date=M(p+(done?"Date":"Plan"),d);
-                void Cell(string value,int column,int size,bool bold=false){var t=T(value,size,bold);t.Margin=new(14,0,2,0);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;t.ToolTip=value;Put(row,t,column);}
+                void Cell(string value,int column,int size,bool bold=false){var t=T(value,size,bold);t.Margin=new(6,0,3,0);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;t.ToolTip=value;AutomationProperties.SetAutomationId(t,"reportCell-"+p+"-"+Key(d)+"-"+column);Put(row,t,column);}
                 Cell(date==""?"日付未定":date,1,12);
                 Cell(YM(d.AddMonths(forecast?-1:-2))+"勤務分",2,12,true);
                 Cell(Pay(d.AddMonths(forecast?0:-1)),3,12);
