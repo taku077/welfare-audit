@@ -188,7 +188,6 @@ public sealed class Store
     public void Set(string month,string field,string value,string? label=null)
     {
         string before=Get(month,field);
-        if(before==value)return;
         if(!State.Months.TryGetValue(month,out var data)) State.Months[month]=data=new();
         data[field]=value;
         Track("月別入力",month,field,label??field,before,value);
@@ -224,7 +223,6 @@ public sealed class Store
     public void SetRateInput(string month,string field,string value,string? label=null)
     {
         var before=SettingForMonth(month,field);
-        if(before==value)return;
         if(!IsRateKey(field)){State.Settings[field]=value;Track("共通設定",month,field,label??field,before,value);return;}
         PreserveRecordedRates();
         PreserveRateInputs(month);
