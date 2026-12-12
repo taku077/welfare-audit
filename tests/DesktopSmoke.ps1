@@ -540,6 +540,11 @@ try{
   [IO.File]::WriteAllBytes($oldPath,$raw)
   $historyText="--- v0.20.0 2026/12/01 01:02:03 UTC ---`r`n架空の旧計算履歴"
   [IO.File]::WriteAllText((Join-Path $legacy 'history-2026-12.txt'),$historyText,[System.Text.Encoding]::Unicode)
+  # A real old-format UTF-16 file without recognized headers, as seen in the report.
+  $oldLongHistory=Join-Path $legacy 'history-2027-01.txt'
+  $oldLongText="旧版長文先頭`r`n"+("設定 年齢：1人目 = 45`r`n最低生活費 自分=103210 役所=未入力`r`n"*15000)+"旧版長文末尾"
+  [IO.File]::WriteAllText($oldLongHistory,$oldLongText,[System.Text.Encoding]::Unicode)
+  $oldLongHash=(Get-FileHash $oldLongHistory -Algorithm SHA256).Hash
   $before=(Get-FileHash $oldPath -Algorithm SHA256).Hash
   $import=Start-Process $Exe -ArgumentList @('--import-legacy',('"{0}"' -f $legacy),'--data-dir',('"{0}"' -f $candidate)) -PassThru
   if(!$import.WaitForExit(15000)){Stop-Process -Id $import.Id -Force;throw 'Import did not exit'}
@@ -558,6 +563,17 @@ try{
   $cond=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'旧版 2026-12-01 01:02:03 UTC')
   if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond)){throw 'Migrated history not displayed'}
   Capture 'legacy-history'
+  Click 'monthNext'
+  Assert-Text 'displayMonth' '2027年1月'
+  $null=Find 'openLegacyHistory'
+  $null=Find 'historyPageInfo'
+  $texts=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))|ForEach-Object{$_.Current.Name})
+  if(!($texts|Where-Object{$_ -like '旧版長文先頭*'})){throw 'Unstructured legacy history preview missing'}
+  if($texts|Where-Object{$_.Length -gt 181 -or $_ -like '*旧版長文末尾*'}){throw 'Unstructured legacy full text leaked into the list'}
+  if((Get-FileHash (Join-Path $candidate 'LegacyOriginals/history-2027-01.txt') -Algorithm SHA256).Hash -ne $oldLongHash){throw 'Long legacy original differs'}
+  if((Get-FileHash $oldLongHistory -Algorithm SHA256).Hash -ne $oldLongHash){throw 'Original long history changed'}
+  Capture 'legacy-long-history-compact'
+  Click 'monthPrev'
   Click 'nav1'
   Set-Field 'notice' '95611'
   Click 'save'
