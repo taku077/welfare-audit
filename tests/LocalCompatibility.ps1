@@ -544,6 +544,64 @@ function Stop-App {
   $reportData.historyStress=[ordered]@{entries=$count;startupMs=$startupMs;firstPageMs=$firstPageMs;nextPageMs=$nextPageMs;maxDisplayedRows=50}
   Write-Host ("History stress: "+($reportData.historyStress | ConvertTo-Json -Compress))
   Checkpoint 'history-large-bounded-display'
+
+  # Explicit migration to a separate disposable directory. Never touch real user data.
+  $source=$data
+  $candidate=Join-Path $testRoot 'sqlite-candidate'
+  $migration=Start-Process $Exe -ArgumentList @('--create-sqlite-candidate',('"{0}"' -f $source),'--data-dir',('"{0}"' -f $candidate)) -PassThru
+  if(!$migration.WaitForExit(120000)){$migration.Kill();throw 'SQLite candidate migration timeout'}
+  if($migration.ExitCode -ne 0){throw 'SQLite migration failed'}
+  $db=Join-Path $candidate 'welfare-state.sqlite3'
+  $archived=Join-Path $candidate 'MigrationOriginals/preview-state.json'
+  if(!(Test-Path -LiteralPath $db) -or (Test-Path (Join-Path $candidate 'preview-state.json'))){throw 'Candidate layout incorrect'}
+  foreach($path in @($historyFile,$archived)){
+    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $historyHash){throw 'Migration original changed'}
+  }
+  $data=$candidate
+  $dbPref=Join-Path $testRoot 'sqlite-location.txt'
+  [IO.File]::WriteAllText($dbPref,$candidate)
+  $clock.Restart()
+  Start-App '2032-03' $dbPref
+  $dbStartupMs=$clock.ElapsedMilliseconds
+  $clock.Restart()
+  Click 'nav2'
+  $dbPageMs=$clock.ElapsedMilliseconds
+  Assert-HistoryRecord $count $true
+  Assert-HistoryRecord ($count-50) $false
+  Click 'historyOlder'
+  Assert-HistoryRecord ($count-50) $true
+  Click 'historyNewer'
+  Click 'nav1'
+  $clock.Restart()
+  Set-Field 'notice' '124702'
+  Click 'save'
+  $dbSaveMs=$clock.ElapsedMilliseconds
+  Stop-App
+  Start-App '2032-03' $dbPref
+  Assert-Field 'notice' '124702'
+  Click 'nav2'
+  $info=(Find 'historyPageInfo').Current.Name
+  $expectedCount=($count+1).ToString('N0')
+  if(!$info.StartsWith("全"+$expectedCount+"件")){throw "Unexpected persisted SQLite history count: $info"}
+  Assert-HistoryRecord $count $true
+  Click 'nav3'
+  $renamed=Join-Path $testRoot 'SQLite 名称変更'
+  Move-Item -LiteralPath $candidate -Destination $renamed
+  Assert-StoragePath $renamed $dbPref
+  Click 'nav1'
+  Set-Field 'notice' '124703'
+  Click 'save'
+  Stop-App
+  Start-App '2032-03' $dbPref
+  Assert-Field 'notice' '124703'
+  Stop-App
+  if(Test-Path -LiteralPath $candidate){throw 'Old SQLite directory recreated'}
+  foreach($path in @($historyFile,(Join-Path $renamed 'MigrationOriginals/preview-state.json'))){
+    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $historyHash){throw 'Original changed after SQLite editing'}
+  }
+  $reportData.sqliteIntegration=[ordered]@{entries=$count;startupMs=$dbStartupMs;firstPageMs=$dbPageMs;saveActionMs=$dbSaveMs}
+  Write-Host ("SQLite desktop integration: "+($reportData.sqliteIntegration | ConvertTo-Json -Compress))
+  Checkpoint 'sqlite-candidate-ui-save-rename'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
