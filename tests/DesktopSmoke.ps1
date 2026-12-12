@@ -83,6 +83,38 @@ function Click([string]$id){
   (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 300
 }
+function Mouse-ClickAt([int]$x,[int]$y){
+  if(![DesktopPlacement]::SetCursorPos($x,$y)){throw 'Cannot position mouse'}
+  [DesktopPlacement]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+  [DesktopPlacement]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+}
+function Move-CursorAway {
+  $r=$script:w.Current.BoundingRectangle
+  $null=[DesktopPlacement]::SetCursorPos([int]($r.Right-5),[int]($r.Top+5))
+  Start-Sleep -Milliseconds 250
+}
+function Read-ScreenPixel([int]$x,[int]$y){
+  $bmp=New-Object Drawing.Bitmap(1,1)
+  $g=[Drawing.Graphics]::FromImage($bmp)
+  try{$g.CopyFromScreen($x,$y,0,0,$bmp.Size);return $bmp.GetPixel(0,0)}
+  finally{$g.Dispose();$bmp.Dispose()}
+}
+function Assert-NavFill([string]$id,[int]$expected){
+  $r=(Find $id).Current.BoundingRectangle
+  $p=Read-ScreenPixel ([int]($r.Left+5)) ([int]($r.Top+$r.Height/2))
+  if([Math]::Abs([int]$p.R-$expected) -gt 4 -or [Math]::Abs([int]$p.G-$expected) -gt 4 -or [Math]::Abs([int]$p.B-$expected) -gt 4){throw "Navigation fill mismatch: $id $p expected $expected"}
+}
+function Read-PeriodPixels([string]$id){
+  $r=(Find $id).Current.BoundingRectangle
+  $bmp=New-Object Drawing.Bitmap(([int]$r.Width+8),([int]$r.Height+8))
+  $g=[Drawing.Graphics]::FromImage($bmp)
+  try{
+    $g.CopyFromScreen(([int]$r.Left-4),([int]$r.Top-4),0,0,$bmp.Size)
+    $mem=New-Object IO.MemoryStream
+    try{$bmp.Save($mem,[Drawing.Imaging.ImageFormat]::Png);return [Convert]::ToBase64String($mem.ToArray())}finally{$mem.Dispose()}
+  }finally{$g.Dispose();$bmp.Dispose()}
+}
 function Assert-VisibleStoragePath([string]$expected,[string]$pref){
   $scroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
   if($scroll.Current.VerticallyScrollable){$scroll.SetScrollPercent(-1,100)}
@@ -238,6 +270,41 @@ try{
   Stop-App
   $data=$regularData
   Start-App
+  $r=(Find 'nav3').Current.BoundingRectangle
+  Mouse-ClickAt ([int]($r.Left+$r.Width/2)) ([int]($r.Top+$r.Height/2))
+  Move-CursorAway
+  Assert-NavFill 'nav3' 235
+  Assert-NavFill 'nav1' 255
+  Assert-Text 'displayMonth' '2032年3月'
+  foreach($case in @(
+    @('monthPrev','2032年3月','2032年2月'),
+    @('monthNext','2032年2月','2032年3月'),
+    @('yearPrev','2032年3月','2031年3月'),
+    @('yearNext','2031年3月','2032年3月')
+  )){
+    $id=$case[0];$old=$case[1];$expected=$case[2]
+    $r=(Find $id).Current.BoundingRectangle
+    $x=[int]($r.Left+$r.Width/2);$y=[int]($r.Top+$r.Height/2)
+    Move-CursorAway
+    $beforePixels=Read-PeriodPixels $id
+    Mouse-ClickAt $x ([int]($r.Top-3))
+    Assert-Text 'displayMonth' $old
+    Mouse-ClickAt $x ([int]($r.Bottom+3))
+    Assert-Text 'displayMonth' $old
+    Mouse-ClickAt $x $y
+    Assert-Text 'displayMonth' $expected
+    Move-CursorAway
+    $afterPixels=Read-PeriodPixels $id
+    if($beforePixels -cne $afterPixels){throw "Unexpected persistent visual change after mouse click: $id"}
+  }
+  Capture 'navigation-settings-after-click'
+  $r=(Find 'nav1').Current.BoundingRectangle
+  Mouse-ClickAt ([int]($r.Left+$r.Width/2)) ([int]($r.Top+$r.Height/2))
+  Move-CursorAway
+  Assert-NavFill 'nav1' 235
+  Assert-NavFill 'nav3' 255
+  Capture 'navigation-audit-selected'
+  Write-Host 'PASS: real mouse clicks on all four period pills, no outside hit, no persistent visual outline, gray active tab'
   Click 'nav3'
   Set-Field 'first' '45000'
   Set-Field 'second' '33000'
