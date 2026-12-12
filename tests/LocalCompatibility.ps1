@@ -558,6 +558,27 @@ function Stop-App {
   Write-Host ("History stress: "+($reportData.historyStress | ConvertTo-Json -Compress))
   Checkpoint 'history-large-bounded-display'
 
+  # Compare save I/O on a disposable copy of the identical JSON fixture.
+  $originalFixtureDir=$data
+  $data=Join-Path $testRoot 'json-save-benchmark'
+  New-Item -ItemType Directory -Path $data | Out-Null
+  $benchmarkJson=Join-Path $data 'preview-state.json'
+  Copy-Item -LiteralPath $historyFile -Destination $benchmarkJson
+  Start-App
+  $beforeJsonSave=Process-Metrics
+  $clock.Restart()
+  Set-Field 'notice' '124702'
+  Click 'save'
+  $jsonSaveMs=$clock.ElapsedMilliseconds
+  $afterJsonSave=Process-Metrics
+  $jsonSaveIo=[ordered]@{elapsedMs=$jsonSaveMs;readBytes=($afterJsonSave.readBytes-$beforeJsonSave.readBytes);writeBytes=($afterJsonSave.writeBytes-$beforeJsonSave.writeBytes);writeOps=($afterJsonSave.writeOps-$beforeJsonSave.writeOps);cpuMs=($afterJsonSave.cpuMs-$beforeJsonSave.cpuMs)}
+  Stop-App
+  Start-App
+  Assert-Field 'notice' '124702'
+  Stop-App
+  if((Get-FileHash -LiteralPath $historyFile -Algorithm SHA256).Hash -ne $historyHash){throw 'JSON benchmark altered migration source'}
+  $data=$originalFixtureDir
+
   # Explicit migration to a separate disposable directory. Never touch real user data.
   $source=$data
   $candidate=Join-Path $testRoot 'sqlite-candidate'
@@ -594,7 +615,7 @@ function Stop-App {
   $dbSaveMs=$clock.ElapsedMilliseconds
   $afterDbSave=Process-Metrics
   $dbSaveIo=[ordered]@{readBytes=($afterDbSave.readBytes-$beforeDbSave.readBytes);writeBytes=($afterDbSave.writeBytes-$beforeDbSave.writeBytes);writeOps=($afterDbSave.writeOps-$beforeDbSave.writeOps);cpuMs=($afterDbSave.cpuMs-$beforeDbSave.cpuMs)}
-  $reportData.historyResources=[ordered]@{entries=$count;jsonStartup=$jsonStartupMetrics;jsonHistory=$jsonHistoryMetrics;sqliteStartup=$dbStartupMetrics;sqliteHistory=$dbHistoryMetrics;sqliteSaveDelta=$dbSaveIo}
+  $reportData.historyResources=[ordered]@{entries=$count;jsonStartup=$jsonStartupMetrics;jsonHistory=$jsonHistoryMetrics;sqliteStartup=$dbStartupMetrics;sqliteHistory=$dbHistoryMetrics;jsonSaveDelta=$jsonSaveIo;sqliteSaveDelta=$dbSaveIo}
   Write-Host ("History resource counters: "+($reportData.historyResources | ConvertTo-Json -Depth 5 -Compress))
   Stop-App
   Start-App '2032-03' $dbPref
