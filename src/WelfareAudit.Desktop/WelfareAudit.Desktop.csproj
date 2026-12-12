@@ -8,4 +8,5 @@
     <Version>0.21.0-preview.1</Version>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../WelfareAudit.Core/WelfareAudit.Core.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" /></ItemGroup>
 </Project>
