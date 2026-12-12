@@ -760,16 +760,35 @@ function Stop-App {
   Start-App
   $clock.Restart()
   Click 'nav2'
+  $null=Find 'historyPageInfo'
+  $null=Find 'historyDetail55'
   $longPageMs=$clock.ElapsedMilliseconds
+  if($longPageMs -gt 2000){throw "Long history page exceeds 2 seconds: $longPageMs ms"}
   $names=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
   if($names | Where-Object {$_.Length -gt 181}){throw 'Unbounded text exposed in history list'}
   if($names | Where-Object {$_ -like '*原本末尾*' -or $_ -like '*長文末尾*'}){throw 'Long record body was rendered inline'}
   if(!($names | Where-Object {$_ -like '原本先頭*'})){throw 'Long record preview missing'}
-  $details=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'詳細')))
+  $detailCondition=[System.Windows.Automation.AndCondition]::new(
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'詳細'),
+    [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
+  $details=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$detailCondition))
   if($details.Count -ne 50){throw "Expected 50 compact detail controls, got $($details.Count)"}
   $first=(Find 'historyDetail55').Current.BoundingRectangle
   $second=(Find 'historyDetail54').Current.BoundingRectangle
   if(($second.Top-$first.Top) -gt 85 -or ($second.Top-$first.Top) -le 0){throw 'Record heights are unbounded'}
+  $scrollClock=[Diagnostics.Stopwatch]::StartNew()
+  foreach($percent in @(25,50,75,100,50,0)){
+    Set-ScrollPosition $percent
+    Assert-ScrollPosition $percent "long history scroll"
+  }
+  $scrollMs=$scrollClock.ElapsedMilliseconds
+  if($scrollMs -gt 6000){throw "Long history scroll test exceeds 6 seconds: $scrollMs ms"}
+  $clock.Restart()
+  Click 'nav1'
+  Click 'nav2'
+  $null=Find 'historyDetail55'
+  $returnMs=$clock.ElapsedMilliseconds
+  if($returnMs -gt 3000){throw "Long history tab round trip exceeds 3 seconds: $returnMs ms"}
   Click 'historyDetail55'
   $main=$script:w
   $dialogCondition=[System.Windows.Automation.AndCondition]::new(
@@ -792,13 +811,17 @@ function Stop-App {
   if((Normalize-HistoryText $actual) -cne (Normalize-HistoryText $hugeBody.Substring(2000,2000))){throw 'Next detail chunk differs from original'}
   Click 'historyDetailClose'
   $script:w=$main
+  $clock.Restart()
   Click 'historyOlder'
+  $null=Find 'historyDetail5'
+  $olderMs=$clock.ElapsedMilliseconds
+  if($olderMs -gt 2000){throw "Older long history page exceeds 2 seconds: $olderMs ms"}
   $names=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
   if($names | Where-Object {$_.Length -gt 181}){throw 'Second page contains unbounded text'}
   Stop-App
   if((Get-FileHash -LiteralPath $longDb -Algorithm SHA256).Hash -ne $longHash){throw 'Reading details modified DB'}
   if((Get-FileHash -LiteralPath $legacyJson -Algorithm SHA256).Hash -ne $sourceHash){throw 'Reading details modified original'}
-  $reportData.longHistory=[ordered]@{records=55;longestChars=$hugeBody.Length;firstPageMs=$longPageMs;maxPreviewChars=180;detailChunkChars=2000}
+  $reportData.longHistory=[ordered]@{records=55;longestChars=$hugeBody.Length;firstPageMs=$longPageMs;scrollSequenceMs=$scrollMs;tabRoundTripMs=$returnMs;olderPageMs=$olderMs;maxPreviewChars=180;detailChunkChars=2000}
   Write-Host ("Long history UI: "+($reportData.longHistory | ConvertTo-Json -Compress))
   Checkpoint 'long-legacy-history-compact-and-original-preserved'
   $reportData.result='PASS'
