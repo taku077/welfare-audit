@@ -16,6 +16,11 @@ using System;
 using System.Runtime.InteropServices;
 public static class DesktopPlacement {
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [StructLayout(LayoutKind.Sequential)] public struct IoCounters {
+   public ulong ReadOperationCount,WriteOperationCount,OtherOperationCount;
+   public ulong ReadTransferCount,WriteTransferCount,OtherTransferCount;
+ }
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool GetProcessIoCounters(IntPtr h,out IoCounters counters);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -80,6 +85,12 @@ function Start-App([string]$Month='2032-03',[string]$Preference='',[bool]$Resize
     Start-Sleep -Milliseconds 500
   }
   throw 'Window not found'
+}
+function Process-Metrics {
+  $script:p.Refresh()
+  $io=New-Object DesktopPlacement+IoCounters
+  if(![DesktopPlacement]::GetProcessIoCounters($script:p.Handle,[ref]$io)){throw 'Process I/O counters unavailable'}
+  return [ordered]@{workingSetBytes=$script:p.WorkingSet64;privateBytes=$script:p.PrivateMemorySize64;cpuMs=$script:p.TotalProcessorTime.TotalMilliseconds;readBytes=$io.ReadTransferCount;writeBytes=$io.WriteTransferCount;writeOps=$io.WriteOperationCount}
 }
 function Find([string]$id){
   $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
@@ -519,9 +530,11 @@ function Stop-App {
   $clock=[Diagnostics.Stopwatch]::StartNew()
   Start-App
   $startupMs=$clock.ElapsedMilliseconds
+  $jsonStartupMetrics=Process-Metrics
   $clock.Restart()
   Click 'nav2'
   $firstPageMs=$clock.ElapsedMilliseconds
+  $jsonHistoryMetrics=Process-Metrics
   Assert-HistoryRecord $count $true
   Assert-HistoryRecord ($count-49) $true
   Assert-HistoryRecord ($count-50) $false
@@ -563,19 +576,26 @@ function Stop-App {
   $clock.Restart()
   Start-App '2032-03' $dbPref
   $dbStartupMs=$clock.ElapsedMilliseconds
+  $dbStartupMetrics=Process-Metrics
   $clock.Restart()
   Click 'nav2'
   $dbPageMs=$clock.ElapsedMilliseconds
+  $dbHistoryMetrics=Process-Metrics
   Assert-HistoryRecord $count $true
   Assert-HistoryRecord ($count-50) $false
   Click 'historyOlder'
   Assert-HistoryRecord ($count-50) $true
   Click 'historyNewer'
   Click 'nav1'
+  $beforeDbSave=Process-Metrics
   $clock.Restart()
   Set-Field 'notice' '124702'
   Click 'save'
   $dbSaveMs=$clock.ElapsedMilliseconds
+  $afterDbSave=Process-Metrics
+  $dbSaveIo=[ordered]@{readBytes=($afterDbSave.readBytes-$beforeDbSave.readBytes);writeBytes=($afterDbSave.writeBytes-$beforeDbSave.writeBytes);writeOps=($afterDbSave.writeOps-$beforeDbSave.writeOps);cpuMs=($afterDbSave.cpuMs-$beforeDbSave.cpuMs)}
+  $reportData.historyResources=[ordered]@{entries=$count;jsonStartup=$jsonStartupMetrics;jsonHistory=$jsonHistoryMetrics;sqliteStartup=$dbStartupMetrics;sqliteHistory=$dbHistoryMetrics;sqliteSaveDelta=$dbSaveIo}
+  Write-Host ("History resource counters: "+($reportData.historyResources | ConvertTo-Json -Depth 5 -Compress))
   Stop-App
   Start-App '2032-03' $dbPref
   Assert-Field 'notice' '124702'
