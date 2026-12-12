@@ -83,6 +83,15 @@ function Click([string]$id){
   (Find $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Start-Sleep -Milliseconds 300
 }
+function Assert-VisibleStoragePath([string]$expected,[string]$pref){
+  $deadline=[DateTime]::UtcNow.AddSeconds(15)
+  do {
+    $shown=(Find 'storagePath').Current.Name
+    if($shown -ceq $expected -and [IO.File]::ReadAllText($pref) -ceq $expected){return}
+    Start-Sleep -Milliseconds 250
+  }while([DateTime]::UtcNow -lt $deadline)
+  throw "Settings path not refreshed without save: $shown"
+}
 function Wait-Dialog([string]$name){
   $c=[System.Windows.Automation.AndCondition]::new(
     [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$script:p.Id),
@@ -537,15 +546,38 @@ try{
   $afterSize=$script:w.Current.BoundingRectangle
   if([Math]::Abs($beforeSize.Width-$afterSize.Width) -gt 2 -or [Math]::Abs($beforeSize.Height-$afterSize.Height) -gt 2){throw "Window size not restored: $beforeSize / $afterSize"}
   Assert-Field 'notice' '45678'
-  # Rename during a session, then verify save follows the same data directory.
-  $liveRenamed=Join-Path $parent 'renamed-while-open'
+  # Exercise the GUI-selected folder while settings remain open, without input or save.
+  Click 'nav3'
+  Assert-VisibleStoragePath $renamed $pref
+  $stateBeforeRename=(Get-FileHash (Join-Path $renamed 'preview-state.json') -Algorithm SHA256).Hash
+  $liveRenamed=Join-Path $parent '名称変更 保存先'
   Move-Item -LiteralPath $renamed -Destination $liveRenamed
+  Assert-VisibleStoragePath $liveRenamed $pref
+  if(Test-Path $renamed){throw 'Old directory recreated before save'}
+  if((Get-FileHash (Join-Path $liveRenamed 'preview-state.json') -Algorithm SHA256).Hash -ne $stateBeforeRename){throw 'Idle rename changed saved data'}
+  Capture 'storage-live-rename'
+  # A different folder at the old name must not be treated as the original.
+  New-Item -ItemType Directory -Path $renamed | Out-Null
+  Copy-Item (Join-Path $data 'preview-state.json') (Join-Path $renamed 'preview-state.json')
+  $decoyHash=(Get-FileHash (Join-Path $renamed 'preview-state.json') -Algorithm SHA256).Hash
+  Click 'nav1'
   Set-Field 'notice' '56789'
   Click 'save'
-  if([IO.File]::ReadAllText($pref) -ne $liveRenamed -or (Test-Path $renamed)){throw 'Live rename not followed'}
+  if([IO.File]::ReadAllText($pref) -ne $liveRenamed){throw 'Live rename not followed'}
+  if((Get-FileHash (Join-Path $renamed 'preview-state.json') -Algorithm SHA256).Hash -ne $decoyHash){throw 'Unrelated folder overwritten'}
   Stop-App
+  $renamedParent=$parent+' 親変更'
+  Move-Item -LiteralPath $parent -Destination $renamedParent
+  $liveRenamed=Join-Path $renamedParent '名称変更 保存先'
+  $renamed=Join-Path $renamedParent 'renamed-data'
   Start-App '2032-03' $pref
   Assert-Field 'notice' '56789'
+  Click 'nav3'
+  Assert-VisibleStoragePath $liveRenamed $pref
+  if(Test-Path $parent){throw 'Previous parent recreated'}
+  if((Get-FileHash (Join-Path $renamed 'preview-state.json') -Algorithm SHA256).Hash -ne $decoyHash){throw 'Decoy changed after restart'}
+  Capture 'storage-parent-rename-restart'
+  Write-Host 'PASS: GUI-selected folder follows idle rename and closed parent rename; decoy and original untouched'
   # Re-select an existing data folder via the ordinary change-storage button.
   Click 'nav3'
   Click 'changeStorage'
