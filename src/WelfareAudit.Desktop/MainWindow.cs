@@ -718,7 +718,7 @@ public sealed class MainWindow : Window
         b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
         b.Children.Add(T("以下は手入力モードの基準額（自動基準では使用しません）。",13,true));
         SettingField(b,"第1類","first");SettingField(b,"第2類","second");SettingField(b,"特例等の固定加算","special");MonthField(b,"対象月の冬季加算","winter");
-        var f=Card("保存先（試作専用）");var folderText=T(store.Folder,13,false,muted);folderText.TextWrapping=TextWrapping.Wrap;AutomationProperties.SetAutomationId(folderText,"storagePath");storagePathText=folderText;f.Children.Add(folderText);
+        var f=Card("保存先");var folderText=T(store.Folder,13,false,muted);folderText.TextWrapping=TextWrapping.Wrap;AutomationProperties.SetAutomationId(folderText,"storagePath");storagePathText=folderText;f.Children.Add(folderText);
         f.Children.Add(T("移行・復元は別の新規フォルダーに作成します。元のデータは変更しません。",13,false,muted));
         var actions=new WrapPanel{Margin=new(0,6,0,0)};
         actions.Children.Add(Btn("保存先を変更","changeStorage",()=>StorageAction("copy")));
