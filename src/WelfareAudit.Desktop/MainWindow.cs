@@ -714,7 +714,7 @@ public sealed class MainWindow : Window
         int pages=Math.Max(1,(count-1)/HistoryPageSize+1);
         historyPage=Math.Clamp(historyPage,0,pages-1);
         int skip=historyPage*HistoryPageSize;
-        var records=store.HistoryPage(key,skip,HistoryPageSize);
+        var records=store.HistoryPreviews(key,skip,HistoryPageSize);
         void Pager(string suffix)
         {
             var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,4,0,8)};
@@ -731,21 +731,75 @@ public sealed class MainWindow : Window
         RenderHistoryRecords(c,records);
         if(pages>1)Pager("Bottom");
     }
-    private void RenderHistoryRecords(StackPanel c,IEnumerable<HistoryItem> records)
+    private void RenderHistoryRecords(StackPanel c,IEnumerable<HistoryPreview> records)
     {
-        // A fresh content panel prevents duplicate entries when showing all.
-        foreach(var old in c.Children.OfType<StackPanel>().Where(p=>Equals(p.Tag,"historyRecords")).ToList())c.Children.Remove(old);
         var list=new StackPanel{Tag="historyRecords"};
+        string key=Key(month);
         foreach(var entry in records)
         {
-            list.Children.Add(T(entry.Timestamp,12,false,muted));
-            var description=T(entry.Description);description.TextWrapping=TextWrapping.Wrap;
-            AutomationProperties.SetName(description,entry.Description);
-            list.Children.Add(description);
-            list.Children.Add(new Border{Height=1,Background=line,Margin=new(0,8,0,8)});
+            var row=new DockPanel{Margin=new(0,3,0,3)};
+            var detail=Btn("詳細","historyDetail"+entry.Id,()=>{try{ShowHistoryDetail(key,entry);}catch(Exception ex){MessageBox.Show(this,ex.Message,"履歴を開けませんでした");}});
+            detail.VerticalAlignment=VerticalAlignment.Center;
+            DockPanel.SetDock(detail,Dock.Right);row.Children.Add(detail);
+            var body=new StackPanel();
+            body.Children.Add(T(entry.Timestamp,12,false,muted));
+            // Each row is limited independently, even if an imported record contains
+            // thousands of lines. No hidden full-text visual or automation name.
+            string preview=entry.Description.Replace("\r\n"," ").Replace('\r',' ').Replace('\n',' ');
+            if(entry.Length>Store.HistoryPreviewLimit)preview+="…";
+            var description=T(preview);
+            description.TextWrapping=TextWrapping.NoWrap;
+            description.TextTrimming=TextTrimming.CharacterEllipsis;
+            AutomationProperties.SetName(description,preview);
+            body.Children.Add(description);
+            row.Children.Add(body);list.Children.Add(row);
+            list.Children.Add(new Border{Height=1,Background=line,Margin=new(0,4,0,4)});
         }
         if(list.Children.Count==0)list.Children.Add(T("この月の履歴はありません"));
         c.Children.Add(list);
+    }
+    private void ShowHistoryDetail(string key,HistoryPreview entry)
+    {
+        var dialog=new Window{Owner=this,Title="履歴の詳細",Width=Math.Min(820,ActualWidth-30),
+            Height=Math.Min(600,ActualHeight-30),MinWidth=420,MinHeight=300,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=white,
+            FontFamily=FontFamily,FontSize=14};
+        var root=new DockPanel{Margin=new(16)};
+        var header=T(entry.Timestamp,13,true);
+        DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
+        var footer=new DockPanel{Margin=new(0,10,0,0)};
+        var close=Btn("閉じる","historyDetailClose",()=>dialog.Close());
+        DockPanel.SetDock(close,Dock.Right);footer.Children.Add(close);
+        var bar=new StackPanel{Orientation=Orientation.Horizontal};
+        footer.Children.Add(bar);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
+        var detail=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+            Margin=new(0,8,0,0)};
+        AutomationProperties.SetAutomationId(detail,"historyDetailText");
+        root.Children.Add(detail);
+        int part=0,parts=Math.Max(1,(entry.Length-1)/Store.HistoryDetailLimit+1);
+        var label=T("",12,false,muted);
+        AutomationProperties.SetAutomationId(label,"historyDetailInfo");
+        label.Margin=new(6,0,12,0);
+        Button prev=null!,next=null!;
+        void LoadPart()
+        {
+            try{
+                detail.Text=store.HistoryDetail(entry.Id,key,part*Store.HistoryDetailLimit);
+                detail.ScrollToHome();
+                label.Text=$"{part+1:N0}/{parts:N0}ページ";
+                prev.IsEnabled=part>0;next.IsEnabled=part+1<parts;
+            }catch(Exception ex){MessageBox.Show(dialog,ex.Message,"履歴を開けませんでした");dialog.Close();}
+        }
+        prev=Btn("‹ 前の部分","historyDetailPrev",()=>{part--;LoadPart();});
+        next=Btn("次の部分 ›","historyDetailNext",()=>{part++;LoadPart();});
+        bar.Children.Add(prev);bar.Children.Add(label);bar.Children.Add(next);
+        dialog.Content=root;
+        // Read the first bounded page before showing the modal window.
+        detail.Text=store.HistoryDetail(entry.Id,key,0);
+        label.Text=$"1/{parts:N0}ページ";
+        prev.IsEnabled=false;next.IsEnabled=parts>1;
+        dialog.ShowDialog();
     }
     private void Settings()
     {
