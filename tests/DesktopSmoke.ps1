@@ -266,6 +266,72 @@ try{
   $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
   if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Confirmed forecast reference must not show month navigation'}
   Capture 'forecast-reference'
+  # Use actual mouse drags at the same narrow window width as the reported issue.
+  $window=(Find 'reportHead-f-plan-3').Current.BoundingRectangle
+  $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+  $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $originalWindow=$script:w.Current.BoundingRectangle
+  if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,900,620,0x0040)){throw 'Narrow report resize failed'}
+  Start-Sleep -Milliseconds 400
+  function Drag-ReportBoundary([string]$prefix,[string]$group,[int]$index,[int]$distance){
+    $id="reportResize-$prefix-$group-$index"
+    $r=(Find $id).Current.BoundingRectangle
+    $x=[int]($r.Left+$r.Width/2);$y=[int]($r.Top+$r.Height/2)
+    $null=[DesktopPlacement]::SetCursorPos($x,$y)
+    Start-Sleep -Milliseconds 100
+    [DesktopPlacement]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    try{
+      for($j=1;$j -le 8;$j++){
+        $null=[DesktopPlacement]::SetCursorPos([int]($x+$distance*$j/8),$y)
+        Start-Sleep -Milliseconds 45
+      }
+    }finally{[DesktopPlacement]::mouse_event(4,0,0,0,[UIntPtr]::Zero)}
+    Start-Sleep -Milliseconds 250
+  }
+  function Assert-ReportDrag([string]$prefix,[int]$index,[string]$group='plan'){
+    $leftId="reportHead-$prefix-$group-$index";$rightId="reportHead-$prefix-$group-"+($index+1)
+    $other=if($group -eq 'plan'){'done'}else{'plan'}
+    $l=(Find $leftId).Current.BoundingRectangle
+    $r=(Find $rightId).Current.BoundingRectangle
+    $cell=(Find "reportCell-$prefix-2026-12-$index").Current.BoundingRectangle
+    Drag-ReportBoundary $prefix $group $index 25
+    $l2=(Find $leftId).Current.BoundingRectangle
+    $r2=(Find $rightId).Current.BoundingRectangle
+    $cell2=(Find "reportCell-$prefix-2026-12-$index").Current.BoundingRectangle
+    if($l2.Width-$l.Width -lt 10 -or $r.Width-$r2.Width -lt 10){throw 'Mouse drag did not redistribute adjacent column widths'}
+    if([Math]::Abs(($l2.Width-$l.Width)-($r.Width-$r2.Width)) -gt 3){throw 'Combined column width changed'}
+    if([Math]::Abs($cell2.Width-$cell.Width-($l2.Width-$l.Width)) -gt 3){throw 'Data row width did not follow header'}
+    $otherRect=(Find "reportHead-$prefix-$other-$index").Current.BoundingRectangle
+    if([Math]::Abs($otherRect.Width-$l2.Width) -gt 3){throw 'Report group header widths diverged'}
+    return $l2.Width
+  }
+  Capture 'forecast-narrow-before-resize'
+  $savedWidth=Assert-ReportDrag 'f' 3
+  $null=Assert-ReportDrag 'f' 5 'done'
+  Capture 'forecast-narrow-after-resize'
+  Click 'nav0'
+  Assert-Text 'reportDueGuide' '報告の目安日：12月10日'
+  Assert-Text 'aDueGuide' '提出目安：12月10日まで'
+  Assert-Text 'fDueGuide' '報告目安：12月10日'
+  Assert-Field 'aPlan' ''
+  Capture 'tasks-report-due-december'
+  Click 'monthNext'
+  Assert-Text 'reportDueGuide' '報告の目安日：1月10日'
+  Assert-Text 'aDueGuide' '提出目安：1月10日まで'
+  Assert-Text 'fDueGuide' '報告目安：1月10日'
+  Assert-Field 'fPlan' '2027/01/10'
+  Click 'monthPrev'
+  Click 'reportTab1'
+  if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Column width lost after tab switch'}
+  Click 'reportTab2'
+  $null=Assert-ReportDrag 'a' 3
+  $null=Assert-ReportDrag 'a' 5 'done'
+  Capture 'salary-narrow-after-resize'
+  Click 'reportTab1'
+  if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Salary resize changed forecast column layout'}
+  if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,[int]$originalWindow.Left,[int]$originalWindow.Top,[int]$originalWindow.Width,[int]$originalWindow.Height,0x0040)){throw 'Window restore failed'}
+  Start-Sleep -Milliseconds 400
+  Write-Host 'PASS: narrow report mouse drags, shared group widths, independent tabs, retained column widths, December/January guidance and original date fields'
   Click 'editf2026-12'
   Capture 'forecast-reference-menu'
   [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
