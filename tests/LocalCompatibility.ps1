@@ -119,6 +119,24 @@ function Assert-StoragePath([string]$expected,[string]$pref){
   }while([DateTime]::UtcNow -lt $deadline)
   throw "Storage path did not follow rename without saving: $shown"
 }
+function Scroll-Pattern {
+  return (Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+}
+function Scroll-Position {
+  $pattern=Scroll-Pattern
+  if(!$pattern.Current.VerticallyScrollable){throw 'Expected a scrollable fixture page'}
+  return [double]$pattern.Current.VerticalScrollPercent
+}
+function Set-ScrollPosition([double]$percent){
+  $pattern=Scroll-Pattern
+  if(!$pattern.Current.VerticallyScrollable){throw 'Expected a scrollable fixture page'}
+  $pattern.SetScrollPercent(-1,$percent)
+  Start-Sleep -Milliseconds 300
+}
+function Assert-ScrollPosition([double]$expected,[string]$label){
+  $actual=Scroll-Position
+  if([Math]::Abs($actual-$expected) -gt 0.75){throw "Scroll position mismatch: $label expected=$expected actual=$actual"}
+}
 function Stop-App {
   $script:p.Refresh()
   if(!$script:p.HasExited){
@@ -220,6 +238,8 @@ function Stop-App {
   Assert-Text 'sTotal' '124,700 円'
   Assert-Text 'totalDiff' '0 円（一致）'
   Click 'nav1'
+  $overviewScroll=Scroll-Pattern
+  if($overviewScroll.Current.VerticallyScrollable){$overviewScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 300}
   Assert-Text 'overallVerdict' '一致'
   Assert-Text 'overallDiff' '差額：0 円'
   Assert-Text 'sSettlement' '-1,900 円'
@@ -250,6 +270,8 @@ function Stop-App {
   if((Find 'ofGross').Current.IsOffscreen){throw 'Forecast details not visible'}
   Checkpoint 'forecast'
   Click 'nav1'
+  $overviewScroll=Scroll-Pattern
+  if($overviewScroll.Current.VerticallyScrollable){$overviewScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 300}
   Click 'jumpActual'
   if((Find 'oaGross').Current.IsOffscreen){throw 'Settlement details not visible'}
   Checkpoint 'settlement'
@@ -368,6 +390,84 @@ function Stop-App {
   if((Test-Path $parent) -or (Test-Path $moved) -or (Test-Path $liveRenamed) -or (Test-Path $data)){throw 'Obsolete storage recreated'}
   Stop-App
   Checkpoint 'storage-repeat-rename-save-restart'
+
+  # A separate synthetic fixture makes all six tabs long enough to scroll.
+  $data=Join-Path $testRoot 'scroll-fixture'
+  New-Item -ItemType Directory -Path $data | Out-Null
+  $fixture=@{Schema=1;Settings=@{};Months=@{};History=@()}
+  for($i=0;$i -lt 24;$i++){
+    $d=([datetime]'2032-01-01').AddMonths($i)
+    $fixture.Months[$d.ToString('yyyy-MM')]=@{fDate=$d.ToString('yyyy/MM/dd');fGross='27000';fDone='1';aDate=$d.ToString('yyyy/MM/dd');aGross='26000';aDone='1'}
+  }
+  for($i=0;$i -lt 70;$i++){$fixture.History+=@(@{Timestamp='2032-03-01 12:00:00';Month='2032-03';Description=("Synthetic history record "+$i)})}
+  $fixtureFile=Join-Path $data 'preview-state.json'
+  $fixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fixtureFile -Encoding UTF8
+  # Windows PowerShell writes a BOM; Store reads text, not raw JSON bytes.
+  $fixtureHash=(Get-FileHash -LiteralPath $fixtureFile -Algorithm SHA256).Hash
+  function Resize-ScrollFixture {
+    $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+    if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,[Math]::Min(940,$area.Width-16),[Math]::Min(560,$area.Height-16),0x0040)){throw 'Cannot resize scroll fixture'}
+    Start-Sleep -Milliseconds 400
+  }
+  Start-App
+  Resize-ScrollFixture
+  $ids=@('nav0','reportTab1','reportTab2','nav1','nav2','nav3')
+  $positions=@{}
+  for($i=0;$i -lt $ids.Count;$i++){
+    $id=$ids[$i]
+    Click $id
+    Assert-ScrollPosition 0 "$id initial"
+    Set-ScrollPosition (18+12*$i)
+    $positions[$id]=Scroll-Position
+    if($positions[$id] -lt 1){throw "Did not scroll $id"}
+  }
+  foreach($id in @('nav2','nav1','reportTab2','reportTab1','nav0','nav3')){
+    Click $id
+    Assert-ScrollPosition $positions[$id] "$id restored"
+  }
+  Click 'nav3'
+  Assert-ScrollPosition $positions['nav3'] 'same tab re-click'
+  Checkpoint 'scroll-six-tabs-independent'
+  # Exercise the real mouse wheel in both directions, not a fixed target position.
+  Click 'nav2'
+  Set-ScrollPosition 0
+  $bounds=(Find 'pageScroll').Current.BoundingRectangle
+  $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+  $null=[DesktopPlacement]::SetForegroundWindow($handle)
+  if(![DesktopPlacement]::SetCursorPos([int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+$bounds.Height/2))){throw 'Cannot position mouse for scrolling'}
+  [DesktopPlacement]::mouse_event(0x0800,0,0,[uint32]4294966936,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 400
+  $down=Scroll-Position
+  if($down -le 0){throw 'Mouse wheel did not scroll down'}
+  [DesktopPlacement]::mouse_event(0x0800,0,0,[uint32]120,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 400
+  $up=Scroll-Position
+  if($up -ge $down -or $up -le 0){throw "Mouse wheel did not scroll part way up: $down -> $up"}
+  Click 'nav1'
+  Assert-ScrollPosition $positions['nav1'] 'audit restored after mouse wheel'
+  Click 'save'
+  Assert-ScrollPosition $positions['nav1'] 'save retains position'
+  Click 'nav2'
+  Assert-ScrollPosition $up 'last actual mouse-wheel position restored'
+  Checkpoint 'scroll-mouse-wheel-and-save'
+  Click 'nav1'
+  Click 'monthNext'
+  Assert-ScrollPosition 0 'new month starts at top'
+  Click 'monthPrev'
+  Assert-ScrollPosition 0 'return to month starts at top'
+  Click 'nav3'
+  Assert-ScrollPosition 0 'month change clears prior positions'
+  Set-ScrollPosition 75
+  Click 'nav1'
+  Set-ScrollPosition 60
+  Stop-App
+  Start-App
+  Resize-ScrollFixture
+  foreach($id in $ids){Click $id;Assert-ScrollPosition 0 "$id after restart"}
+  Stop-App
+  if((Get-FileHash -LiteralPath $fixtureFile -Algorithm SHA256).Hash -ne $fixtureHash){throw 'Scrolling modified stored data'}
+  Checkpoint 'scroll-month-change-and-restart-reset'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
