@@ -218,6 +218,13 @@ internal static class HistoryDatabase
         if((string?)check.ExecuteScalar()!="ok")throw new InvalidDataException("バックアップの整合性を確認できません。");
     }
 
+    public static bool IsUneditedMigration(string path)
+    {
+        using var db=Open(path);
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT coalesce((SELECT CAST(value AS INTEGER) FROM metadata WHERE key='revision'),0)";
+        return Convert.ToInt64(cmd.ExecuteScalar())==0;
+    }
     // Operate ONLY on an isolated copy. The full current database is archived
     // separately by Store before restoring the previous state and history cutoff.
     public static void RestorePrevious(string candidate)
