@@ -673,6 +673,58 @@ function Stop-App {
   if((Get-FileHash -LiteralPath $liveDb -Algorithm SHA256).Hash -ne $liveDbHash){throw 'Restore modified original live database'}
   if((Get-FileHash -LiteralPath (Join-Path $restoredDir 'MigrationOriginals/preview-state.json') -Algorithm SHA256).Hash -ne $historyHash){throw 'Restore lost original JSON'}
   Checkpoint 'sqlite-restore-previous-with-full-archive'
+
+  # A real focused textbox, with pauses longer than the existing autosave interval.
+  # Use an isolated SQLite candidate so ordinary user data is never touched.
+  $groupSource=Join-Path $testRoot 'edit-group-source'
+  New-Item -ItemType Directory -Path $groupSource | Out-Null
+  $groupSeed=Join-Path $groupSource 'preview-state.json'
+  [IO.File]::WriteAllText($groupSeed,'{"Schema":1,"Settings":{},"Months":{"2032-03":{"notice":"10000"}},"History":[]}')
+  $data=Join-Path $testRoot 'edit-group-db'
+  $migration=Start-Process $Exe -ArgumentList @('--create-sqlite-candidate',('"{0}"' -f $groupSource),'--data-dir',('"{0}"' -f $data)) -PassThru
+  if(!$migration.WaitForExit(120000)){$migration.Kill();throw 'Edit group migration timeout'}
+  if($migration.ExitCode -ne 0){throw 'Edit group migration failed'}
+  Start-App
+  (Find 'notice').SetFocus()
+  Start-Sleep -Milliseconds 200
+  foreach($value in @('20000','30000','40000')){
+    Set-Field 'notice' $value
+    Start-Sleep -Milliseconds 1100
+  }
+  Click 'nav2'
+  if(!(Find 'historyPageInfo').Current.Name.StartsWith('全1件')){throw 'Paused edits did not group into one history record'}
+  $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'役所側：総支給額')
+  # Inspect the actual rendered history text for original/final values.
+  $descCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text)
+  $texts=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
+  if(!($texts | Where-Object {$_ -like '*10000 → 40000*'})){throw 'Grouped history lost original or final value'}
+  Click 'nav1'
+  (Find 'notice').SetFocus()
+  Set-Field 'notice' '50000'
+  Start-Sleep -Milliseconds 1100
+  Set-Field 'notice' '40000'
+  Start-Sleep -Milliseconds 1100
+  Click 'nav2'
+  if(!(Find 'historyPageInfo').Current.Name.StartsWith('全1件')){throw 'Reverted edit created an unnecessary record'}
+  Click 'nav1'
+  (Find 'notice').SetFocus()
+  Set-Field 'notice' '60000'
+  Start-Sleep -Milliseconds 1100
+  # Simulate a crash AFTER autosave, before the input loses focus.
+  Stop-Process -Id $script:p.Id -Force
+  $script:p.WaitForExit()
+  Start-App
+  Assert-Field 'notice' '60000'
+  Click 'nav2'
+  if(!(Find 'historyPageInfo').Current.Name.StartsWith('全2件')){throw 'Autosaved provisional history was lost or duplicated after restart'}
+  $texts=@($script:w.FindAll([System.Windows.Automation.TreeScope]::Descendants,$descCondition) | ForEach-Object {$_.Current.Name})
+  if(!($texts | Where-Object {$_ -like '*40000 → 60000*'})){throw 'Recovered history lost original/final values'}
+  Stop-App
+  Start-App
+  Click 'nav2'
+  if(!(Find 'historyPageInfo').Current.Name.StartsWith('全2件')){throw 'Restart duplicated recovered history'}
+  Stop-App
+  Checkpoint 'sqlite-grouped-autosave-and-crash-recovery'
   $reportData.result='PASS'
 }catch{
   $reportData.error=[ordered]@{stage=$stage;message=($_.Exception.Message.Replace([string]$env:USERPROFILE,'<USERPROFILE>'));type=$_.Exception.GetType().FullName}
