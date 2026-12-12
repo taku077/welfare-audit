@@ -24,6 +24,7 @@ public sealed record HistoryItem(string Timestamp,string Month,string Descriptio
     public List<HistoryChange>? Changes { get; init; }
     public string? CalculationSummary { get; init; }
 }
+public sealed record HistoryPreview(long Id,string Timestamp,string Description,int Length);
 public sealed class Store
 {
     public string Folder { get; private set; }
@@ -36,6 +37,27 @@ public sealed class Store
     public int HistoryCount(string month)=>UsesDatabase?HistoryDatabase.Count(PathName,month):State.History.Count(x=>x.Month==month);
     public List<HistoryItem> HistoryPage(string month,int skip,int limit)=>UsesDatabase?
         HistoryDatabase.Page(PathName,month,skip,limit):State.History.AsEnumerable().Reverse().Where(x=>x.Month==month).Skip(skip).Take(limit).ToList();
+    public const int HistoryPreviewLimit=180,HistoryDetailLimit=2000;
+    public List<HistoryPreview> HistoryPreviews(string month,int skip,int limit)
+    {
+        if(UsesDatabase)return HistoryDatabase.Previews(PathName,month,skip,limit);
+        var result=new List<HistoryPreview>(limit);
+        for(int i=State.History.Count-1;i>=0&&result.Count<limit;i--){
+            var entry=State.History[i];
+            if(entry.Month!=month)continue;
+            if(skip>0){skip--;continue;}
+            string body=entry.Description;
+            result.Add(new(i,entry.Timestamp,body[..Math.Min(body.Length,HistoryPreviewLimit)],body.Length));
+        }
+        return result;
+    }
+    public string HistoryDetail(long id,string month,int offset)
+    {
+        if(UsesDatabase)return HistoryDatabase.Detail(PathName,id,month,offset);
+        if(id<0||id>=State.History.Count||State.History[(int)id].Month!=month)throw new IOException("履歴が見つかりません。");
+        string body=State.History[(int)id].Description;
+        return body.Substring(Math.Min(offset,body.Length),Math.Min(HistoryDetailLimit,Math.Max(0,body.Length-offset)));
+    }
     public LocalState State { get; }
     private readonly JsonSerializerOptions options = new(){WriteIndented=true,DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     private readonly Dictionary<(string Scope,string Month,string Field),HistoryChange> pendingChanges=new();
