@@ -66,6 +66,12 @@ internal static class HistoryDatabase
                     INSERT INTO metadata VALUES('source_sha256',$hash);
                     INSERT INTO current_state VALUES(1,$state);
                     """;
+                schema.CommandText+="""
+                    
+                    CREATE INDEX history_summary_month_id ON history(month,id DESC)
+                    WHERE json_type(payload,'$.CalculationSummary')='text' OR
+                        (coalesce(json_type(payload,'$.Changes'),'null')='null' AND substr(json_extract(payload,'$.Description'),1,6)='最低生活費 ');
+                    """;
                 schema.Parameters.AddWithValue("$hash",sourceHash);
                 schema.Parameters.AddWithValue("$state",state);
                 schema.ExecuteNonQuery();
@@ -118,6 +124,18 @@ internal static class HistoryDatabase
     }
 
     public const string FileName="welfare-state.sqlite3";
+    public static void CreateEmpty(string destination)
+    {
+        string seed=destination+".seed-"+Guid.NewGuid().ToString("N")+".json";
+        try
+        {
+            using(var stream=new FileStream(seed,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {JsonSerializer.Serialize(stream,new LocalState());stream.Flush(true);}
+            Migrate(seed,destination);
+        }
+        finally{if(File.Exists(seed))File.Delete(seed);}
+    }
+
     public static (LocalState State,long Revision) Load(string path)
     {
         using var db=Open(path);
@@ -155,7 +173,7 @@ internal static class HistoryDatabase
             SELECT coalesce(json_extract(payload,'$.CalculationSummary'),json_extract(payload,'$.Description'))
             FROM history WHERE month=$month AND
              (json_type(payload,'$.CalculationSummary')='text' OR
-              (coalesce(json_type(payload,'$.Changes'),'null')='null' AND json_extract(payload,'$.Description') LIKE '最低生活費 %'))
+              (coalesce(json_type(payload,'$.Changes'),'null')='null' AND substr(json_extract(payload,'$.Description'),1,6)='最低生活費 '))
             ORDER BY id DESC LIMIT 1
             """;
         cmd.Parameters.AddWithValue("$month",month);
