@@ -106,6 +106,14 @@ function Click([string]$id){
   Start-Sleep -Milliseconds 300
 }
 
+function Wait-SaveComplete {
+  $deadline=[DateTime]::UtcNow.AddSeconds(30)
+  do {
+    if((Find 'storageFooterMessage').Current.Name -like '*保存しました*'){return}
+    Start-Sleep -Milliseconds 100
+  }while([DateTime]::UtcNow -lt $deadline)
+  throw 'Save completion was not confirmed'
+}
 function Set-Field([string]$id,[string]$value){
   $pattern=(Find $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
   if($pattern.Current.IsReadOnly){throw "Field is read-only: $id"}
@@ -569,6 +577,7 @@ function Stop-App {
   $clock.Restart()
   Set-Field 'notice' '124702'
   Click 'save'
+  Wait-SaveComplete
   $jsonSaveMs=$clock.ElapsedMilliseconds
   $afterJsonSave=Process-Metrics
   $jsonSaveIo=[ordered]@{elapsedMs=$jsonSaveMs;readBytes=($afterJsonSave.readBytes-$beforeJsonSave.readBytes);writeBytes=($afterJsonSave.writeBytes-$beforeJsonSave.writeBytes);writeOps=($afterJsonSave.writeOps-$beforeJsonSave.writeOps);cpuMs=($afterJsonSave.cpuMs-$beforeJsonSave.cpuMs)}
@@ -612,6 +621,7 @@ function Stop-App {
   $clock.Restart()
   Set-Field 'notice' '124702'
   Click 'save'
+  Wait-SaveComplete
   $dbSaveMs=$clock.ElapsedMilliseconds
   $afterDbSave=Process-Metrics
   $dbSaveIo=[ordered]@{readBytes=($afterDbSave.readBytes-$beforeDbSave.readBytes);writeBytes=($afterDbSave.writeBytes-$beforeDbSave.writeBytes);writeOps=($afterDbSave.writeOps-$beforeDbSave.writeOps);cpuMs=($afterDbSave.cpuMs-$beforeDbSave.cpuMs)}
