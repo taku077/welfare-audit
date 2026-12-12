@@ -25,7 +25,13 @@ public sealed class Store
     public string Folder { get; private set; }
     private string? folderId;
     private bool hadData;
-    public string PathName => Path.Combine(Folder,"preview-state.json");
+    public bool UsesDatabase { get; }
+    private long databaseRevision;
+    public string PathName => Path.Combine(Folder,UsesDatabase?HistoryDatabase.FileName:"preview-state.json");
+    public static bool HasStore(string folder)=>File.Exists(Path.Combine(folder,"preview-state.json"))||File.Exists(Path.Combine(folder,HistoryDatabase.FileName));
+    public int HistoryCount(string month)=>UsesDatabase?HistoryDatabase.Count(PathName,month):State.History.Count(x=>x.Month==month);
+    public List<HistoryItem> HistoryPage(string month,int skip,int limit)=>UsesDatabase?
+        HistoryDatabase.Page(PathName,month,skip,limit):State.History.AsEnumerable().Reverse().Where(x=>x.Month==month).Skip(skip).Take(limit).ToList();
     public LocalState State { get; }
     private readonly JsonSerializerOptions options = new(){WriteIndented=true,DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     private readonly Dictionary<(string Scope,string Month,string Field),HistoryChange> pendingChanges=new();
@@ -39,6 +45,7 @@ public sealed class Store
     }
     public string? LastCalculationSummary(string month)
     {
+        if(UsesDatabase)return HistoryDatabase.LastSummary(PathName,month);
         for(int i=State.History.Count-1;i>=0;i--)
         {
             var entry=State.History[i];
@@ -51,8 +58,11 @@ public sealed class Store
     public Store(string folder)
     {
         Folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        UsesDatabase=File.Exists(Path.Combine(Folder,HistoryDatabase.FileName));
+        if(UsesDatabase&&File.Exists(Path.Combine(Folder,"preview-state.json")))throw new InvalidDataException("異なる形式の保存データが同じフォルダーにあります。自動選択しません。");
         folderId=DirectoryId(Folder);hadData=File.Exists(PathName);
-        State=File.Exists(PathName)
+        if(UsesDatabase){var loaded=HistoryDatabase.Load(PathName);State=loaded.State;databaseRevision=loaded.Revision;}
+        else State=File.Exists(PathName)
             ? JsonSerializer.Deserialize<LocalState>(File.ReadAllText(PathName),options) ?? throw new InvalidDataException("保存データを読み込めません")
             : new LocalState();
         if(State.Schema!=1 || State.Settings is null || State.Months is null || State.History is null || State.RateSnapshots is null || State.RateDefaultsMonth is null) throw new InvalidDataException("未対応の保存形式です。元のファイルは変更していません。");
@@ -107,7 +117,7 @@ public sealed class Store
             var path=buffer.ToString();
             if(path.StartsWith(@"\\?\UNC\",StringComparison.OrdinalIgnoreCase))path=@"\\"+path[8..];
             else if(path.StartsWith(@"\\?\",StringComparison.Ordinal))path=path[4..];
-            if(Directory.Exists(path)&&DirectoryId(path)==id&&File.Exists(Path.Combine(path,"preview-state.json")))
+            if(Directory.Exists(path)&&DirectoryId(path)==id&&HasStore(path))
                 return Path.TrimEndingDirectorySeparator(path);
         }
         return null;
@@ -120,7 +130,7 @@ public sealed class Store
         if(parent is null||!Directory.Exists(parent))return null;
         try
         {
-            var matches=Directory.EnumerateDirectories(parent).Where(d=>DirectoryId(d)==id&&File.Exists(Path.Combine(d,"preview-state.json"))).Take(2).ToArray();
+            var matches=Directory.EnumerateDirectories(parent).Where(d=>DirectoryId(d)==id&&HasStore(d)).Take(2).ToArray();
             return matches.Length==1?matches[0]:null;
         }
         catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
@@ -138,7 +148,7 @@ public sealed class Store
         if(!Path.IsPathFullyQualified(selected))throw new InvalidDataException("保存先の設定が無効です。");
         var identity=ReadIdentity(preferenceFile);
         string? expected=identity is not null&&identity.Path.Equals(selected,StringComparison.OrdinalIgnoreCase)?identity.Id:null;
-        if(File.Exists(Path.Combine(selected,"preview-state.json"))&&(expected is null||DirectoryId(selected)==expected))
+        if(HasStore(selected)&&(expected is null||DirectoryId(selected)==expected))
         {
             if(expected is null)RememberFolder(preferenceFile,selected);
             return selected;
@@ -166,7 +176,7 @@ public sealed class Store
     public static void RememberFolder(string preferenceFile,string folder)
     {
         folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if(!File.Exists(Path.Combine(folder,"preview-state.json")))throw new IOException("保存データがありません。");
+        if(!HasStore(folder))throw new IOException("保存データがありません。");
         _=new Store(folder);
         var id=DirectoryId(folder);
         if(id is not null)WriteAtomic(preferenceFile+".identity.json",JsonSerializer.Serialize(new LocationIdentity(folder,id)));
@@ -254,6 +264,7 @@ public sealed class Store
             if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException("リンクされた保存先は復元できません。");
         }
         CheckLink(source);
+        if(File.Exists(Path.Combine(source,HistoryDatabase.FileName)))throw new IOException("SQLite候補のバックアップ復元は検証中です。元のデータは変更していません。");
         string backup=Path.Combine(source,"preview-state.json.bak");
         CheckLink(backup);
         var parent=Path.GetDirectoryName(destination)??throw new IOException("復元先が無効です。");
@@ -332,22 +343,46 @@ public sealed class Store
                 foreach(var f in Directory.EnumerateFiles(from))Copy(f,Path.Combine(to,Path.GetFileName(f)));
                 foreach(var d in Directory.EnumerateDirectories(from))Tree(d,Path.Combine(to,Path.GetFileName(d)));
             }
-            if(File.Exists(PathName))Copy(PathName,Path.Combine(temp,"preview-state.json"));
+            if(UsesDatabase)HistoryDatabase.CopyDatabase(PathName,Path.Combine(temp,HistoryDatabase.FileName));
+            else if(File.Exists(PathName))Copy(PathName,Path.Combine(temp,"preview-state.json"));
             else File.WriteAllText(Path.Combine(temp,"preview-state.json"),JsonSerializer.Serialize(State,options));
             foreach(var name in new[]{"preview-state.json.bak","migration-report.json","recovery-note.txt"})
                 if(File.Exists(Path.Combine(source,name)))Copy(Path.Combine(source,name),Path.Combine(temp,name));
-            foreach(var name in new[]{"LegacyOriginals","RecoveryOriginals"})
+            foreach(var name in new[]{"LegacyOriginals","RecoveryOriginals","MigrationOriginals"})
                 if(Directory.Exists(Path.Combine(source,name)))Tree(Path.Combine(source,name),Path.Combine(temp,name));
             _=new Store(temp);
             Directory.Move(temp,destination);
         }
         catch{if(Directory.Exists(temp))Directory.Delete(temp,true);throw;}
     }
+    // Explicit test candidate only; the original folder and preference are never changed.
+    public static void CreateDatabaseCandidate(string source,string destination)
+    {
+        var store=new Store(source);
+        if(store.UsesDatabase||!File.Exists(store.PathName))throw new IOException("JSON形式の移行元を指定してください。");
+        destination=Path.GetFullPath(destination);
+        if(Directory.Exists(destination)||File.Exists(destination))throw new IOException("移行先は新規フォルダーを指定してください。");
+        var temp=destination+".candidate-"+Guid.NewGuid().ToString("N");
+        try
+        {
+            store.CopyToNewFolder(temp);
+            var original=Path.Combine(temp,"preview-state.json");
+            HistoryDatabase.Migrate(original,Path.Combine(temp,HistoryDatabase.FileName));
+            var archive=Path.Combine(temp,"MigrationOriginals");
+            Directory.CreateDirectory(archive);
+            foreach(var name in new[]{"preview-state.json","preview-state.json.bak"})
+                if(File.Exists(Path.Combine(temp,name)))File.Move(Path.Combine(temp,name),Path.Combine(archive,name));
+            _=new Store(temp);
+            Directory.Move(temp,destination);
+        }
+        finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
+    }
     public void Save()
     {
         RefreshFolder();
         if(!hadData&&folderId is null)Directory.CreateDirectory(Folder);
         folderId??=DirectoryId(Folder);
+        if(UsesDatabase){databaseRevision=HistoryDatabase.SaveState(PathName,State,databaseRevision);State.History.Clear();pendingChanges.Clear();hadData=true;return;}
         string temp=PathName+".tmp";
         using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
         {
