@@ -16,6 +16,9 @@ public sealed class MainWindow : Window
     private readonly string? windowPreference;
     private readonly bool normalStartup;
     private readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromMilliseconds(650)};
+    private readonly DispatcherTimer storageTimer = new(){Interval=TimeSpan.FromSeconds(2)};
+    private TextBlock? storagePathText;
+    private string? storageTrackingError;
     private readonly StackPanel page=new();
     private readonly ScrollViewer scroll=new();
     private readonly TextBlock title=new(), status=new();
@@ -130,7 +133,9 @@ public sealed class MainWindow : Window
         toast.HorizontalAlignment=HorizontalAlignment.Right;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Margin=new(0,0,20,50);toast.Child=toastBody;overlay.Children.Add(toast);
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;};Content=overlay;
         timer.Tick+=(_,_)=>{timer.Stop();Save();};
-        Closing+=(_,e)=>{timer.Stop();if(!Save()){e.Cancel=true;return;}SaveWindowSize();};
+        storageTimer.Tick+=(_,_)=>{try{RefreshStorageLocation();}catch(Exception ex){ShowStorageTrackingError(ex);}};
+        storageTimer.Start();
+        Closing+=(_,e)=>{timer.Stop();if(!Save()){e.Cancel=true;return;}storageTimer.Stop();SaveWindowSize();};
         Render();
     }
     private sealed record WindowSize(double Width,double Height,bool Maximized);
@@ -713,7 +718,7 @@ public sealed class MainWindow : Window
         b.Children.Add(T("対象条件と級地・冬季区分を確認して有効にしてください。対象外の月は未確定とします。元の手入力値は保持され、チェックを外すと従来の計算に戻ります。",13,false,muted));
         b.Children.Add(T("以下は手入力モードの基準額（自動基準では使用しません）。",13,true));
         SettingField(b,"第1類","first");SettingField(b,"第2類","second");SettingField(b,"特例等の固定加算","special");MonthField(b,"対象月の冬季加算","winter");
-        var f=Card("保存先（試作専用）");var folderText=T(store.Folder,13,false,muted);folderText.TextWrapping=TextWrapping.Wrap;f.Children.Add(folderText);
+        var f=Card("保存先（試作専用）");var folderText=T(store.Folder,13,false,muted);folderText.TextWrapping=TextWrapping.Wrap;AutomationProperties.SetAutomationId(folderText,"storagePath");storagePathText=folderText;f.Children.Add(folderText);
         f.Children.Add(T("移行・復元は別の新規フォルダーに作成します。元のデータは変更しません。",13,false,muted));
         var actions=new WrapPanel{Margin=new(0,6,0,0)};
         actions.Children.Add(Btn("保存先を変更","changeStorage",()=>StorageAction("copy")));
@@ -733,9 +738,11 @@ public sealed class MainWindow : Window
     {
         // A modal file dialog has a nested dispatcher loop: stop autosave
         // before selecting a folder so the selected backup cannot rotate.
-        timer.Stop();
+        timer.Stop();storageTimer.Stop();
         try
         {
+            if(action!="open")RefreshStorageLocation();
+            else {try{RefreshStorageLocation();}catch(IOException){}}
             if(action=="restore"&&dirty)
             {
                 MessageBox.Show(this,"未保存の変更があります。復元は中止しました。保存すると復元対象のバックアップも更新されます。","復元前の確認",MessageBoxButton.OK,MessageBoxImage.Warning);
@@ -784,7 +791,23 @@ public sealed class MainWindow : Window
             if(action=="import")MessageBox.Show(this,"移行候補を開きました。元のファイルは保全されています。\n移行報告：\n"+Path.Combine(destination,"migration-report.json"),"取り込み完了",MessageBoxButton.OK,MessageBoxImage.Information);
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,"保存先を変更できませんでした",MessageBoxButton.OK,MessageBoxImage.Error);}
-        finally{if(dirty)timer.Start();}
+        finally{storageTimer.Start();if(dirty)timer.Start();}
+    }
+    private void ShowStorageTrackingError(Exception ex)
+    {
+        storageTrackingError="保存先の確認が必要："+ex.Message;
+        status.Text=storageTrackingError;
+    }
+    private void RefreshStorageLocation()
+    {
+        store.RefreshFolder();
+        if(locationPreference is not null&&File.Exists(store.PathName)&&
+            ((normalStartup&&!File.Exists(locationPreference))||
+            (File.Exists(locationPreference)&&!File.ReadAllText(locationPreference).Trim().Equals(store.Folder,StringComparison.Ordinal))))
+            Store.RememberFolder(locationPreference,store.Folder);
+        if(storagePathText is not null&&storagePathText.Text!=store.Folder)storagePathText.Text=store.Folder;
+        if(storageTrackingError is not null&&status.Text==storageTrackingError)status.Text="保存先を確認しました";
+        storageTrackingError=null;
     }
     private bool Save()
     {
@@ -792,17 +815,13 @@ public sealed class MainWindow : Window
         {
             try
             {
-                store.RefreshFolder();
-                if(locationPreference is not null&&File.Exists(store.PathName)&&
-                    ((normalStartup&&!File.Exists(locationPreference))||
-                    (File.Exists(locationPreference)&&!File.ReadAllText(locationPreference).Trim().Equals(store.Folder,StringComparison.OrdinalIgnoreCase))))
-                    Store.RememberFolder(locationPreference,store.Folder);
+                RefreshStorageLocation();
             }
             catch(IOException ex) when(!dirty)
             {
                 // No unsaved data: allow navigation, closing and direct selection
                 // of an existing folder, but never create an empty replacement.
-                status.Text="保存先の確認が必要："+ex.Message;return true;
+                ShowStorageTrackingError(ex);return true;
             }
             if(!dirty)return true;
             store.PreserveRecordedRates();
