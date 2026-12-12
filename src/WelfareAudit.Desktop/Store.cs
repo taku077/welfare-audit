@@ -10,6 +10,10 @@ public sealed class LocalState
     public Dictionary<string,string> Settings { get; set; } = new();
     public Dictionary<string,Dictionary<string,string>> Months { get; set; } = new();
     public List<HistoryItem> History { get; set; } = new();
+    // Durable provisional audit record: frequent autosaves keep the actual input
+    // and the original-to-latest change together without appending a history row.
+    public HistoryItem? PendingEdit { get; set; }
+
     public Dictionary<string,Dictionary<string,string>> RateSnapshots { get; set; } = new();
     public string RateDefaultsMonth { get; set; } = "";
 }
