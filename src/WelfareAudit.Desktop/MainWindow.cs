@@ -13,6 +13,8 @@ public sealed class MainWindow : Window
 {
     private Store store;
     private readonly string? locationPreference;
+    private readonly string? windowPreference;
+    private readonly bool normalStartup;
     private readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromMilliseconds(650)};
     private readonly StackPanel page=new();
     private readonly ScrollViewer scroll=new();
@@ -57,13 +59,29 @@ public sealed class MainWindow : Window
         // Ordinary --data-dir never changes the normal startup preference.
         var isolatedPreference=explicitDir is not null?Arg("--storage-preference"):null;
         locationPreference=isolatedPreference??(explicitDir is null?Path.Combine(Path.GetDirectoryName(defaultDir)!,"wpf-storage-location.txt"):null);
-        store=new Store(Store.ResolveFolder(explicitDir??defaultDir,locationPreference));
+        normalStartup=explicitDir is null;
+        windowPreference=locationPreference is null?null:locationPreference+".window.json";
+        string resolved;
+        try{resolved=Store.ResolveFolder(explicitDir??defaultDir,locationPreference);}
+        catch(InvalidDataException) when(locationPreference is not null)
+        {
+            // A renamed folder from before identity tracking was introduced
+            // cannot be identified automatically. Re-select it without copying.
+            var picker=new Microsoft.Win32.OpenFolderDialog{Title="既存の保存先を再選択",Multiselect=false};
+            if(picker.ShowDialog()!=true)throw new InvalidDataException("保存先の再選択を中止しました。元のデータは変更していません。");
+            Store.RememberFolder(locationPreference,picker.FolderName);
+            resolved=picker.FolderName;
+        }
+        store=new Store(resolved);
+        if(normalStartup&&locationPreference is not null&&File.Exists(store.PathName)&&!File.Exists(locationPreference))
+            Store.RememberFolder(locationPreference,store.Folder);
         month=DateOnly.FromDateTime(DateTime.Today);
         if(DateOnly.TryParseExact(Arg("--month")+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var d))month=d;
         month=new(month.Year,month.Month,1);
         Title="生活保護費検算 — WPF試作版";
         Width=Math.Min(1500,SystemParameters.WorkArea.Width);Height=Math.Min(850,SystemParameters.WorkArea.Height);MinWidth=860;MinHeight=560;
         WindowStartupLocation=WindowStartupLocation.CenterScreen; Background=white;
+        RestoreWindowSize();
         FontFamily=new FontFamily("Yu Gothic UI"); FontSize=14;
         var root=new DockPanel();
         var header=new StackPanel{Background=white};
@@ -112,8 +130,40 @@ public sealed class MainWindow : Window
         toast.HorizontalAlignment=HorizontalAlignment.Right;toast.VerticalAlignment=VerticalAlignment.Bottom;toast.Margin=new(0,0,20,50);toast.Child=toastBody;overlay.Children.Add(toast);
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();toast.Visibility=Visibility.Collapsed;};Content=overlay;
         timer.Tick+=(_,_)=>{timer.Stop();Save();};
-        Closing+=(_,e)=>{timer.Stop();if(!Save())e.Cancel=true;};
+        Closing+=(_,e)=>{timer.Stop();if(!Save()){e.Cancel=true;return;}SaveWindowSize();};
         Render();
+    }
+    private sealed record WindowSize(double Width,double Height,bool Maximized);
+    private void RestoreWindowSize()
+    {
+        if(windowPreference is null)return;
+        try
+        {
+            var saved=System.Text.Json.JsonSerializer.Deserialize<WindowSize>(File.ReadAllText(windowPreference));
+            if(saved is null||!double.IsFinite(saved.Width)||!double.IsFinite(saved.Height)||saved.Width<MinWidth||saved.Height<MinHeight)return;
+            Width=Math.Max(MinWidth,Math.Min(saved.Width,SystemParameters.WorkArea.Width));
+            Height=Math.Max(MinHeight,Math.Min(saved.Height,SystemParameters.WorkArea.Height));
+            if(saved.Maximized)WindowState=WindowState.Maximized;
+        }
+        catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Text.Json.JsonException){}
+    }
+    private void SaveWindowSize()
+    {
+        if(windowPreference is null)return;
+        try
+        {
+            var bounds=RestoreBounds;
+            if(bounds.IsEmpty||!double.IsFinite(bounds.Width)||!double.IsFinite(bounds.Height)||bounds.Width<MinWidth||bounds.Height<MinHeight)return;
+            Directory.CreateDirectory(Path.GetDirectoryName(windowPreference)!);
+            var temp=windowPreference+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                File.WriteAllText(temp,System.Text.Json.JsonSerializer.Serialize(new WindowSize(bounds.Width,bounds.Height,WindowState==WindowState.Maximized)));
+                File.Move(temp,windowPreference,true);
+            }
+            finally{if(File.Exists(temp))File.Delete(temp);}
+        }
+        catch(IOException){}catch(UnauthorizedAccessException){}
     }
     private TextBlock T(string text,int size=14,bool bold=false,Brush? brush=null)=>new(){Text=text,FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Foreground=brush??ink,VerticalAlignment=VerticalAlignment.Center};
     private Button PeriodButton(string text,string id,Action action)
@@ -310,16 +360,22 @@ public sealed class MainWindow : Window
         Put(body,right,1);page.Children.Add(body);
         var diff=Card("",true);
         var details=GridCols(1,1);
-        foreach(var (index,caption,id) in new[]{(0,"精算後支給額の差額","postDiff"),(1,"総支給額の差額","totalDiff")})
+        foreach(var (index,caption) in new[]{(0,"精算後支給額の差額"),(1,"総支給額の差額")})
         {
-            var p=new DockPanel{Margin=new(0,1,15,0)};
-            var label=T(caption,13,true);DockPanel.SetDock(label,Dock.Left);p.Children.Add(label);
-            Out(p,id,15,true);Put(details,p,index);
+            var label=T(caption,13,true);label.Margin=new(0,1,15,0);
+            // Preserve the height of the former first row, including its output margins.
+            label.MinHeight=30;Put(details,label,index);
         }
         diff.Children.Add(details);
         var aid=GridCols(1,1);
-        foreach(var (index,prefix) in new[]{(0,"o"),(1,"s")}){
-            var p=new StackPanel();Out(p,prefix+"Aid",12,false,TextAlignment.Left);Put(aid,p,index);
+        foreach(var (index,prefix,id) in new[]{(0,"o","postDiff"),(1,"s","totalDiff")}){
+            var p=new Grid{Margin=new(0,0,15,0)};
+            Out(p,prefix+"Aid",12,false,TextAlignment.Left);
+            Out(p,id,15,true);
+            outputs[id].HorizontalAlignment=HorizontalAlignment.Right;
+            outputs[id].VerticalAlignment=VerticalAlignment.Center;
+            outputs[id].Margin=new(0,0,0,0);
+            Put(aid,p,index);
         }
         diff.Children.Add(aid);
         var f=Card("当月の見込み収入認定額の詳細");forecastSection=f;
@@ -705,7 +761,8 @@ public sealed class MainWindow : Window
             {
                 string? parent=ChooseFolder("新しい保存フォルダーを作成する場所を選択");
                 if(parent is null)return;
-                destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action is "restore" or "restoreMonth"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
+                if(action=="copy"&&File.Exists(Path.Combine(parent,"preview-state.json"))){action="open";destination=parent;}
+                else destination=Path.Combine(parent,"WelfareAudit-"+(action=="import"?"Import":action is "restore" or "restoreMonth"?"Restore":"Data")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..6]);
             }
             string operation=action=="import"?"旧版データの取り込み":action=="restore"?"直前の保存バックアップからの復元":action=="restoreMonth"?YM(month)+"分の旧版バックアップからの復元":action=="copy"?"現在のデータを新しい保存先へコピー":"既存の保存データを開く";
             string note=action=="restoreMonth"?"\n対象月の検算・前月の報告を復元し、新版独自の関連上書き項目は解除します。他の月の入力・履歴は保持しますが、後続月の自動参照額が変わる場合があります。":action=="restore"?"\n復元時点より後の変更は復元先に反映されません。":action=="import"?"\n旧版の計算基準を再現する移行候補です。移行報告の警告と金額を確認してください。":"";
@@ -735,14 +792,17 @@ public sealed class MainWindow : Window
     }
     private bool Save()
     {
-        if(!dirty)return true;
         try
         {
+            bool relocated=store.RefreshFolder();
+            if(relocated&&locationPreference is not null)Store.RememberFolder(locationPreference,store.Folder);
+            if(!dirty)return true;
             store.PreserveRecordedRates();
             string description;try{description=Calculate();}catch(FormatException){description="入力値の確認が必要（未確定）";}catch(OverflowException){description="金額範囲の確認が必要（未確定）";}
             var entry=new HistoryItem(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),Key(month),description);
             store.State.History.Add(entry);
             try{store.Save();}catch{store.State.History.RemoveAt(store.State.History.Count-1);throw;}
+            if(normalStartup&&locationPreference is not null&&!File.Exists(locationPreference))Store.RememberFolder(locationPreference,store.Folder);
             dirty=false;status.Text=lastError==""?"保存済み":"保存済み · "+lastError;savedMessage.Text="✓  保存しました  ·  "+YM(month)+"分のデータを保存しました。";savedMessage.Foreground=success;toastDetail.Text=YM(month)+"分のデータを保存しました。";toast.Visibility=Visibility.Visible;toastTimer.Stop();toastTimer.Start();return true;
         }
         catch(Exception ex){status.Text="保存失敗： "+ex.Message;return false;}
