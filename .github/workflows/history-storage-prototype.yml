@@ -1,0 +1,40 @@
+name: History storage prototype
+on:
+  push:
+    paths:
+      - 'tests/HistoryStoragePrototype/**'
+      - '.github/workflows/history-storage-prototype.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build isolated storage prototype
+        shell: pwsh
+        run: |
+          dotnet publish tests/HistoryStoragePrototype/HistoryStoragePrototype.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -p:DebugType=embedded -p:RuntimeFrameworkVersion=10.0.16 -o prototype-out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-ChildItem prototype-out -File -Filter '*.exe'
+          if (@($exe).Count -ne 1) { throw 'Missing standalone prototype EXE' }
+      - name: Verify migration and stress performance
+        shell: pwsh
+        run: |
+          & .\prototype-out\HistoryStoragePrototype.exe | Tee-Object -FilePath history-prototype-report.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = Get-Content history-prototype-report.txt
+          if (@($lines | Where-Object { $_ -match '"result":"PASS"' }).Count -ne 3) { throw 'Missing stress results' }
+          if (-not ($lines | Where-Object { $_ -like 'PASS: lossless candidate migration*' })) { throw 'Missing final integrity result' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history-storage-prototype-report
+          path: history-prototype-report.txt
