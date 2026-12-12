@@ -784,7 +784,7 @@ try{
   Assert-VisibleStoragePath $normalRenamed $normalPref
   Assert-Text 'storageFooterMessage' ('保存先：'+$normalRenamed)
   Capture 'storage-normal-live-rename'
-  $normalState=Join-Path $normalRenamed 'preview-state.json'
+  $normalState=Join-Path $normalRenamed 'welfare-state.sqlite3'
   $beforeHash=(Get-FileHash -LiteralPath $normalState -Algorithm SHA256).Hash
   $script:p.Refresh()
   $cpuBefore=$script:p.TotalProcessorTime.TotalMilliseconds
@@ -807,7 +807,37 @@ try{
   Capture 'storage-normal-restart'
   if(Test-Path -LiteralPath $normalParent){throw 'Old normal parent recreated'}
   Stop-App
-  Write-Host 'PASS: normal startup preference, GUI-selected rename while idle, parent rename after shutdown, idle CPU and data preservation'
+  Write-Host 'PASS: normal SQLite startup preference, GUI-selected rename while idle, parent rename after shutdown, idle CPU and data preservation'
+
+  # Upgrade a real normal-startup preference pointing at a legacy JSON directory.
+  $oldJsonDir=Join-Path $normalNewParent '旧保存先'
+  New-Item -ItemType Directory -Path $oldJsonDir | Out-Null
+  $oldJson=Join-Path $oldJsonDir 'preview-state.json'
+  $legacyFixture=@{Schema=1;Settings=@{};Months=@{'2032-03'=@{notice='24680'}};History=@(@{Timestamp='2032-03-01 12:00:00';Month='2032-03';Description='Original history before upgrade'})}
+  $legacyFixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $oldJson -Encoding UTF8
+  Copy-Item -LiteralPath $oldJson -Destination ($oldJson+'.bak')
+  $originalHash=(Get-FileHash -LiteralPath $oldJson -Algorithm SHA256).Hash
+  [IO.File]::WriteAllText($normalPref,$oldJsonDir)
+  Start-App '2032-03' '' $true $true
+  Assert-Field 'notice' '24680'
+  $upgraded=[IO.File]::ReadAllText($normalPref)
+  if($upgraded -eq $oldJsonDir -or !(Test-Path (Join-Path $upgraded 'welfare-state.sqlite3'))){throw 'Ordinary startup failed to choose SQLite candidate'}
+  foreach($path in @($oldJson,($oldJson+'.bak'),(Join-Path $upgraded 'MigrationOriginals/preview-state.json'),(Join-Path $upgraded 'MigrationOriginals/preview-state.json.bak'))){
+    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $originalHash){throw 'Ordinary upgrade lost or changed source'}
+  }
+  Click 'nav2'
+  $cond=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Original history before upgrade')
+  if(!$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond)){throw 'Ordinary upgrade lost history'}
+  Click 'nav1'
+  Set-Field 'notice' '24681'
+  Click 'save'
+  Stop-App
+  Start-App '2032-03' '' $true $true
+  Assert-Field 'notice' '24681'
+  if([IO.File]::ReadAllText($normalPref) -ne $upgraded){throw 'Restart repeated migration'}
+  Stop-App
+  if((Get-FileHash -LiteralPath $oldJson -Algorithm SHA256).Hash -ne $originalHash){throw 'SQLite save changed old source'}
+  Write-Host 'PASS: ordinary startup upgrade, original JSON and backup preservation, restart without duplicate migration'
 }finally{
   if($script:p -and !$script:p.HasExited){Stop-Process -Id $script:p.Id -Force}
 }
