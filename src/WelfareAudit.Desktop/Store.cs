@@ -13,7 +13,13 @@ public sealed class LocalState
     public Dictionary<string,Dictionary<string,string>> RateSnapshots { get; set; } = new();
     public string RateDefaultsMonth { get; set; } = "";
 }
-public sealed record HistoryItem(string Timestamp,string Month,string Description);
+public sealed record HistoryChange(string Scope,string Month,string Field,string Label,string Before,string After);
+public sealed record HistoryItem(string Timestamp,string Month,string Description)
+{
+    // Optional fields keep every previously saved JSON history entry readable.
+    public List<HistoryChange>? Changes { get; init; }
+    public string? CalculationSummary { get; init; }
+}
 public sealed class Store
 {
     public string Folder { get; private set; }
@@ -21,7 +27,27 @@ public sealed class Store
     private bool hadData;
     public string PathName => Path.Combine(Folder,"preview-state.json");
     public LocalState State { get; }
-    private readonly JsonSerializerOptions options = new(){WriteIndented=true};
+    private readonly JsonSerializerOptions options = new(){WriteIndented=true,DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
+    private readonly Dictionary<(string Scope,string Month,string Field),HistoryChange> pendingChanges=new();
+    public List<HistoryChange> PendingChanges()=>pendingChanges.Values.ToList();
+    private void Track(string scope,string month,string field,string label,string before,string after)
+    {
+        var key=(scope,month,field);
+        if(pendingChanges.TryGetValue(key,out var previous))before=previous.Before;
+        if(before==after){pendingChanges.Remove(key);return;}
+        pendingChanges[key]=new HistoryChange(scope,month,field,label,before,after);
+    }
+    public string? LastCalculationSummary(string month)
+    {
+        for(int i=State.History.Count-1;i>=0;i--)
+        {
+            var entry=State.History[i];
+            if(entry.Month!=month)continue;
+            if(entry.CalculationSummary is not null)return entry.CalculationSummary;
+            if(entry.Changes is null&&entry.Description.StartsWith("最低生活費 ",StringComparison.Ordinal))return entry.Description;
+        }
+        return null;
+    }
     public Store(string folder)
     {
         Folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -159,10 +185,13 @@ public sealed class Store
         Folder=renamed;return true;
     }
     public string Get(string month,string field) => State.Months.TryGetValue(month,out var data)&&data.TryGetValue(field,out var s)?s:"";
-    public void Set(string month,string field,string value)
+    public void Set(string month,string field,string value,string? label=null)
     {
+        string before=Get(month,field);
+        if(before==value)return;
         if(!State.Months.TryGetValue(month,out var data)) State.Months[month]=data=new();
         data[field]=value;
+        Track("月別入力",month,field,label??field,before,value);
     }
     public string Setting(string field)=>State.Settings.GetValueOrDefault(field,"");
     // Preserve the exact rate inputs, including missing values, independently of later defaults.
@@ -192,9 +221,11 @@ public sealed class Store
                 PreserveRateInputs(d.AddMonths(-1).ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture));
         }
     }
-    public void SetRateInput(string month,string field,string value)
+    public void SetRateInput(string month,string field,string value,string? label=null)
     {
-        if(!IsRateKey(field)){State.Settings[field]=value;return;}
+        var before=SettingForMonth(month,field);
+        if(before==value)return;
+        if(!IsRateKey(field)){State.Settings[field]=value;Track("共通設定",month,field,label??field,before,value);return;}
         PreserveRecordedRates();
         PreserveRateInputs(month);
         State.RateSnapshots[month][field]=value;
@@ -208,6 +239,7 @@ public sealed class Store
             }
             State.Settings[field]=value;
         }
+        Track("月別基準",month,field,label??field,before,value);
     }
     // Recovery is deliberately separate from the live data directory. The backup
     // and the present state remain unchanged, even if validation fails.
@@ -327,5 +359,6 @@ public sealed class Store
         if(File.Exists(PathName)) File.Replace(temp,PathName,PathName+".bak");
         else File.Move(temp,PathName);
         hadData=true;
+        pendingChanges.Clear();
     }
 }
