@@ -308,6 +308,8 @@ try{
   Assert-Text 'sTotal' '124,700 円'
   Assert-Text 'totalDiff' '0 円（一致）'
   Click 'nav1'
+  $overviewScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if($overviewScroll.Current.VerticallyScrollable){$overviewScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 300}
   Assert-Text 'overallVerdict' '一致'
   Assert-Text 'overallDiff' '差額：0 円'
   Assert-Text 'sSettlement' '-1,900 円'
@@ -337,6 +339,8 @@ try{
   Click 'jumpForecast'
   Capture 'forecast'
   Click 'nav1'
+  $overviewScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if($overviewScroll.Current.VerticallyScrollable){$overviewScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 300}
   Click 'jumpActual'
   Capture 'settlement'
   Click 'nav0'
