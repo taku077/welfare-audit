@@ -436,7 +436,10 @@ function Stop-App {
   $handle=[IntPtr]$script:w.Current.NativeWindowHandle
   $null=[DesktopPlacement]::SetForegroundWindow($handle)
   if(![DesktopPlacement]::SetCursorPos([int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+$bounds.Height/2))){throw 'Cannot position mouse for scrolling'}
-  [DesktopPlacement]::mouse_event(0x0800,0,0,[uint32]4294966936,[UIntPtr]::Zero)
+  for($wheel=0;$wheel -lt 3;$wheel++){
+    [DesktopPlacement]::mouse_event(0x0800,0,0,[uint32]4294967176,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 150
+  }
   Start-Sleep -Milliseconds 400
   $down=Scroll-Position
   if($down -le 0){throw 'Mouse wheel did not scroll down'}
