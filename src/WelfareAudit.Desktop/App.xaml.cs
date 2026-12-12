@@ -7,6 +7,15 @@ public partial class App : Application
         base.OnStartup(e);
         try
         {
+            if(Array.IndexOf(e.Args,"--create-sqlite-candidate") is int migration && migration>=0)
+            {
+                int target=Array.IndexOf(e.Args,"--data-dir");
+                if(migration+1>=e.Args.Length||target<0||target+1>=e.Args.Length||
+                   e.Args[migration+1].StartsWith("--")||e.Args[target+1].StartsWith("--"))
+                    throw new ArgumentException("移行元と新規保存先の指定が必要です。");
+                Store.CreateDatabaseCandidate(e.Args[migration+1],e.Args[target+1]);
+                Shutdown(0);return;
+            }
             // Explicit opt-in offline import; never replace an existing data directory.
             // No change to the approved application screens or ordinary startup.
             if(Array.IndexOf(e.Args,"--import-legacy") is int index && index>=0)
