@@ -306,10 +306,12 @@ try{
     $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
     if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
   }
-  foreach($pair in @(@('postDiff','oAid'),@('totalDiff','sAid'))){
-    $dRect=(Find $pair[0]).Current.BoundingRectangle
-    $aRect=(Find $pair[1]).Current.BoundingRectangle
-    if($dRect.IsEmpty -or $aRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$aRect.Top-$aRect.Bottom)/2) -gt 2){throw "Difference result not aligned with aid line: $($pair[0])"}
+  foreach($id in @('postDiff','totalDiff')){
+    $dRect=(Find $id).Current.BoundingRectangle
+    $labelRect=(Find ($id+'Label')).Current.BoundingRectangle
+    $gap=$dRect.Left-$labelRect.Right
+    if($dRect.IsEmpty -or $labelRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$labelRect.Top-$labelRect.Bottom)/2) -gt 2 -or $gap -lt 16 -or $gap -gt 40){throw "Difference result not adjacent to its upper caption: $id (gap=$gap)"}
+    Write-Host "PASS: $id upper row, caption gap=$gap"
   }
   Capture 'monthly'
   Set-Field 'notice' '125700'
