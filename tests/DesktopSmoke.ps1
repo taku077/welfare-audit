@@ -48,7 +48,7 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 $data=Join-Path $env:RUNNER_TEMP ('welfare-synthetic-'+[Guid]::NewGuid())
 New-Item -ItemType Directory -Force artifacts | Out-Null
 $script:p=$null; $script:w=$null
-function Start-App([string]$Month='2032-03',[string]$Preference='') {
+function Start-App([string]$Month='2032-03',[string]$Preference='',[bool]$Resize=$true) {
   $arguments=@('--data-dir',('"{0}"' -f $data),'--month',$Month)
   if($Preference){$arguments+=@('--storage-preference',('"{0}"' -f $Preference))}
   $script:p=Start-Process $Exe -ArgumentList $arguments -PassThru
@@ -60,7 +60,7 @@ function Start-App([string]$Month='2032-03',[string]$Preference='') {
       $handle=[IntPtr]$script:w.Current.NativeWindowHandle
       $width=[Math]::Min(1240,$area.Width-16)
       $height=[Math]::Min(850,$area.Height-16)
-      if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
+      if($Resize -and ![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$width,$height,0x0040)){throw 'Failed to position window'}
       $null=[DesktopPlacement]::SetForegroundWindow($handle)
       Start-Sleep -Milliseconds 400
       return
@@ -306,6 +306,11 @@ try{
     $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
     if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
   }
+  foreach($pair in @(@('postDiff','oAid'),@('totalDiff','sAid'))){
+    $dRect=(Find $pair[0]).Current.BoundingRectangle
+    $aRect=(Find $pair[1]).Current.BoundingRectangle
+    if($dRect.IsEmpty -or $aRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$aRect.Top-$aRect.Bottom)/2) -gt 2){throw "Difference result not aligned with aid line: $($pair[0])"}
+  }
   Capture 'monthly'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
@@ -510,6 +515,47 @@ try{
   Assert-Field 'notice' '45678'
   Stop-App
   if((Get-FileHash (Join-Path $data 'preview-state.json') -Algorithm SHA256).Hash -ne $sourceHash){throw 'Restart changed original state'}
+  # Rename the selected directory while closed, retaining exact file identity.
+  $renamed=Join-Path $parent 'renamed-data'
+  Move-Item -LiteralPath $chosen -Destination $renamed
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '45678'
+  if([IO.File]::ReadAllText($pref) -ne $renamed){throw 'Renamed folder not remembered'}
+  if(Test-Path $chosen){throw 'Previous path recreated'}
+  # Resize once, close, then launch without the test's usual forced size.
+  $handle=[IntPtr]$script:w.Current.NativeWindowHandle
+  $area=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $desiredWidth=[Math]::Min(940,$area.Width-16)
+  $desiredHeight=[Math]::Min(610,$area.Height-16)
+  if(![DesktopPlacement]::SetWindowPos($handle,[IntPtr]::Zero,$area.Left+8,$area.Top+8,$desiredWidth,$desiredHeight,0x0040)){throw 'Resize failed'}
+  Start-Sleep -Milliseconds 400
+  $beforeSize=$script:w.Current.BoundingRectangle
+  Stop-App
+  Start-App '2032-03' $pref $false
+  $afterSize=$script:w.Current.BoundingRectangle
+  if([Math]::Abs($beforeSize.Width-$afterSize.Width) -gt 2 -or [Math]::Abs($beforeSize.Height-$afterSize.Height) -gt 2){throw "Window size not restored: $beforeSize / $afterSize"}
+  Assert-Field 'notice' '45678'
+  # Rename during a session, then verify save follows the same data directory.
+  $liveRenamed=Join-Path $parent 'renamed-while-open'
+  Move-Item -LiteralPath $renamed -Destination $liveRenamed
+  Set-Field 'notice' '56789'
+  Click 'save'
+  if([IO.File]::ReadAllText($pref) -ne $liveRenamed -or (Test-Path $renamed)){throw 'Live rename not followed'}
+  Stop-App
+  Start-App '2032-03' $pref
+  Assert-Field 'notice' '56789'
+  # Re-select an existing data folder via the ordinary change-storage button.
+  Click 'nav3'
+  Click 'changeStorage'
+  Choose-NativeFolder '新しい保存フォルダーを作成する場所を選択' $data
+  Dialog-Button (Wait-Dialog '保存先の確認') '6'
+  Start-Sleep -Milliseconds 500
+  if([IO.File]::ReadAllText($pref) -ne $data){throw 'Existing folder was not selected directly'}
+  if(@(Get-ChildItem $data -Directory -Filter 'WelfareAudit-*').Count -ne 0){throw 'Unexpected nested folder'}
+  Click 'nav1'
+  Assert-Field 'notice' '34567'
+  Stop-App
+  Write-Host 'PASS: directory rename closed/live, direct existing folder selection, restored window dimensions and difference row alignment'
   # Exercise all remaining storage actions through the real settings controls.
   # The previously generated legacy and candidate records are synthetic.
   $data=$candidate
