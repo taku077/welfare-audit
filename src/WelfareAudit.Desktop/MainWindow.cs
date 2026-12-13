@@ -31,7 +31,7 @@ public sealed class MainWindow : Window
     private readonly Border toast=new(){Visibility=Visibility.Collapsed};
     private readonly TextBlock toastDetail=new();
     private readonly TextBlock monthLabel=new();
-    private readonly DockPanel forecastHeader=new(){Margin=new(24,1,24,1)};
+    private readonly DockPanel forecastHeader=new(){Margin=new(24,16,24,8)};
     private DockPanel normalHeader=null!,saveFooter=null!;
     private int? forecastDisplayYear;
     private int forecastDisplayRange;
@@ -588,21 +588,28 @@ public sealed class MainWindow : Window
         var heading=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var headingIcon=ReportIcon("document",18);headingIcon.Margin=new(0,0,17,0);heading.Children.Add(headingIcon);
         var words=new StackPanel();
-        words.Children.Add(T(forecast?"見込み報告一覧":"給与明細報告一覧",19,true));
-        words.Children.Add(T(forecast?"給与見込みの報告予定と報告済みの一覧です。":"給与明細の報告予定と報告済みの一覧です。",11,false,muted));
+        var reportTitle=T(forecast?"見込み報告一覧":"給与明細報告一覧",19,true);
+        AutomationProperties.SetAutomationId(reportTitle,"reportListTitle");
+        words.Children.Add(reportTitle);
+        var reportDescription=T(forecast?"給与見込みの報告予定と報告済みの一覧です。":"給与明細の報告予定と報告済みの一覧です。",11,false,muted);
+        reportDescription.Margin=new(0,6,0,0);
+        AutomationProperties.SetAutomationId(reportDescription,"reportListDescription");
+        words.Children.Add(reportDescription);
         if(!forecast)
         {
             var guide=T("提出目安：毎月10日まで",12,true);
             AutomationProperties.SetAutomationId(guide,"actualListDueGuide");
-            guide.Margin=new(0,2,0,0);words.Children.Add(guide);
+            guide.Margin=new(0,8,0,0);words.Children.Add(guide);
         }
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
     {
-        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,1,0,4)};
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,10,0,22)};
         row.Children.Add(ReportIcon("person",15));
-        row.Children.Add(T("担当ケースワーカー："+(S("worker")==""?"未設定":S("worker")),13,true));
+        var workerLabel=T("担当ケースワーカー："+(S("worker")==""?"未設定":S("worker")),13,true);
+        AutomationProperties.SetAutomationId(workerLabel,"reportListWorker");
+        row.Children.Add(workerLabel);
         string updated=File.Exists(store.PathName)?File.GetLastWriteTime(store.PathName).ToString("yyyy/MM/dd HH:mm"):"未保存";
         var stamp=new Border{Background=B("#F4F4F5"),CornerRadius=new(8),Margin=new(16,0,0,0),Padding=new(8,1,8,1),
             Child=T("最終更新："+updated,10,false,muted),VerticalAlignment=VerticalAlignment.Center};
@@ -702,12 +709,14 @@ public sealed class MainWindow : Window
         {
             if(stateFilter==1&&done||stateFilter==2&&!done)continue;
             var items=dates.Where(d=>(M(p+"Done",d)=="1")==done).OrderByDescending(d=>done?d:DateOnly.MaxValue.AddDays(-d.DayNumber)).ToList();
-            var card=new StackPanel{Margin=new(0,0,0,7)};
+            var card=new StackPanel{Margin=new(0,0,0,24)};
             {
                 page.Children.Add(card);
-                var heading=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,2)};
+                var heading=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,10)};
                 heading.Children.Add(ReportIcon(done?"check":"calendar",16));
-                heading.Children.Add(T((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）",15,true));
+                var sectionLabel=T((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）",15,true);
+                AutomationProperties.SetAutomationId(sectionLabel,"reportSection-"+p+"-"+(done?"done":"plan"));
+                heading.Children.Add(sectionLabel);
                 card.Children.Add(heading);
             }
             string group=done?"done":"plan";
@@ -721,7 +730,7 @@ public sealed class MainWindow : Window
                 Put(header,heading,col++);
             }
             for(int i=0;i<7;i++)AddDivider(header,i,group);
-            header.Margin=new(0,0,0,1);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
+            header.Margin=new(0,0,0,4);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
                 var row=ReportColumns();row.Margin=new(0);row.MinHeight=32;
