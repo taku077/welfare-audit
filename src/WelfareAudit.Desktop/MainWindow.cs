@@ -724,7 +724,7 @@ public sealed class MainWindow : Window
             header.Margin=new(0,0,0,1);card.Children.Add(header);card.Children.Add(new Border{Height=1,Background=line});
             foreach(var d in items)
             {
-                var row=ReportColumns();row.Margin=new(0);row.MinHeight=18;
+                var row=ReportColumns();row.Margin=new(0);row.MinHeight=32;
                 var state=new StackPanel{Orientation=Orientation.Horizontal};
                 var badge=new Border{Width=done?11:8,Height=done?11:8,CornerRadius=new(8),Background=done?success:B("#F59E0B"),Margin=new(14,0,5,0),VerticalAlignment=VerticalAlignment.Center};
                 if(done)badge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=8,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
