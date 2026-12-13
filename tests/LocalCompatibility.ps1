@@ -270,12 +270,29 @@ function Stop-App {
     if($r.IsEmpty -or $r.Top -lt $windowBounds.Top -or $r.Bottom -gt $windowBounds.Bottom -or $r.Left -lt $windowBounds.Left -or $r.Right -gt $windowBounds.Right){throw "Required overview element clipped: $id $r"}
   }
   Checkpoint 'monthly'
+  # More readable overview can extend below the viewport at a narrow height.
+  # Keep the caption alignment assertion, but bring both captions into view first.
+  $auditScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if((Find 'postDiff').Current.IsOffscreen){
+    if(!$auditScroll.Current.VerticallyScrollable){throw 'Difference section not reachable'}
+    $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::LargeIncrement)
+    Start-Sleep -Milliseconds 250
+    if((Find 'postDiff').Current.IsOffscreen){
+      $auditScroll.SetScrollPercent(-1,0)
+      for($i=0;$i -lt 20 -and (Find 'postDiff').Current.IsOffscreen;$i++){
+        $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
+        Start-Sleep -Milliseconds 80
+      }
+    }
+  }
+  if((Find 'postDiff').Current.IsOffscreen -or (Find 'totalDiff').Current.IsOffscreen){throw 'Difference captions not visible'}
   foreach($id in @('postDiff','totalDiff')){
     $dRect=(Find $id).Current.BoundingRectangle
     $labelRect=(Find ($id+'Label')).Current.BoundingRectangle
     $gap=$dRect.Left-$labelRect.Right
     if($dRect.IsEmpty -or $labelRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$labelRect.Top-$labelRect.Bottom)/2) -gt 3 -or $gap -lt 12 -or $gap -gt 72){throw "Difference result not adjacent to its upper caption: $id (gap=$gap)"}
   }
+  if($auditScroll.Current.VerticallyScrollable){$auditScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 200}
   Checkpoint 'difference-caption-layout'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
