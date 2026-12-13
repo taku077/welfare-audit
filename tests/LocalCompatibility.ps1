@@ -267,8 +267,8 @@ function Stop-App {
   # spacious content below them may require ordinary vertical scrolling.
   foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','overallVerdict')){
     $el=Find $id
-    $r=$el.Current.BoundingRectangle;$w=$script:w.Current.BoundingRectangle
-    if($el.Current.IsOffscreen -or $r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required headline element clipped: $id $r"}
+    $r=$el.Current.BoundingRectangle;$windowBounds=$script:w.Current.BoundingRectangle
+    if($el.Current.IsOffscreen -or $r.IsEmpty -or $r.Top -lt $windowBounds.Top -or $r.Bottom -gt $windowBounds.Bottom -or $r.Left -lt $windowBounds.Left -or $r.Right -gt $windowBounds.Right){throw "Required headline element clipped: $id $r"}
   }
   function Assert-AuditReachable([string]$id){
     $pane=Find 'pageScroll'
