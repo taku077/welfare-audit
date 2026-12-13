@@ -305,6 +305,18 @@ try{
     if([Math]::Abs($otherRect.Width-$l2.Width) -gt 3){throw 'Report group header widths diverged'}
     return $l2.Width
   }
+  function Assert-ReportRowSpacing([string]$prefix){
+    $a=(Find "reportCell-$prefix-2026-12-1").Current.BoundingRectangle
+    $b=(Find "reportCell-$prefix-2026-11-1").Current.BoundingRectangle
+    $c=(Find "reportCell-$prefix-2026-10-1").Current.BoundingRectangle
+    $pitch=($b.Top+$b.Height/2)-($a.Top+$a.Height/2)
+    $pitch2=($c.Top+$c.Height/2)-($b.Top+$b.Height/2)
+    if($pitch -lt 30 -or [Math]::Abs($pitch-$pitch2) -gt 2){throw "Report row spacing insufficient or uneven: $prefix $pitch $pitch2"}
+    $amount=(Find "reportCell-$prefix-2026-12-4").Current.BoundingRectangle
+    if([Math]::Abs(($amount.Top+$amount.Height/2)-($a.Top+$a.Height/2)) -gt 2){throw "Report row contents are not vertically centered: $prefix"}
+    Write-Host "PASS: report row spacing $prefix pitch=$pitch"
+  }
+  Assert-ReportRowSpacing 'f'
   Capture 'forecast-narrow-before-resize'
   $savedWidth=Assert-ReportDrag 'f' 3
   $null=Assert-ReportDrag 'f' 5 'done'
@@ -330,6 +342,7 @@ try{
   if($guide.IsOffscreen -or $guide.BoundingRectangle.Right -gt $titleBounds.Right -or $guide.BoundingRectangle.Width -lt 100){throw 'Salary submission guide not visible at narrow width'}
   $null=Assert-ReportDrag 'a' 3
   $null=Assert-ReportDrag 'a' 5 'done'
+  Assert-ReportRowSpacing 'a'
   Capture 'salary-narrow-after-resize'
   Click 'reportTab1'
   $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
