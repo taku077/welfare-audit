@@ -94,6 +94,39 @@ function Move-CursorAway {
   $null=[DesktopPlacement]::SetCursorPos([int]($r.Right-5),[int]($r.Top+5))
   Start-Sleep -Milliseconds 250
 }
+# Exercise the actual native hover lifetime rather than forcing IsOpen.
+function Find-HoverTip {
+  $processCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,[int]$script:p.Id)
+  $tipCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ToolTip)
+  foreach($surface in $root.FindAll([System.Windows.Automation.TreeScope]::Children,$processCondition)){
+    if($surface.Current.ControlType -eq [System.Windows.Automation.ControlType]::ToolTip -and !$surface.Current.IsOffscreen){return $surface}
+    $tip=$surface.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$tipCondition)
+    if($tip -and !$tip.Current.IsOffscreen){return $tip}
+  }
+  return $null
+}
+function Capture-HoverTip([string]$id,[string]$expected,[string]$name){
+  Move-CursorAway
+  $r=(Find $id).Current.BoundingRectangle
+  if($r.IsEmpty -or (Find $id).Current.IsOffscreen){throw "Hover target not visible: $id"}
+  $null=[DesktopPlacement]::SetCursorPos([int]($r.Left+$r.Width/2),[int]($r.Top+$r.Height/2))
+  $tip=$null
+  for($i=0;$i -lt 24;$i++){
+    $tip=Find-HoverTip
+    if($tip){break}
+    Start-Sleep -Milliseconds 100
+  }
+  if(!$tip){throw "Tooltip did not open: $id"}
+  $textCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$expected)
+  if($tip.Current.Name -ne $expected -and !$tip.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$textCondition)){throw "Tooltip content mismatch: $id"}
+  Capture $name
+  Move-CursorAway
+  for($i=0;$i -lt 15;$i++){
+    if(!(Find-HoverTip)){Write-Host "PASS: real hover, tooltip content and dismissal: $id";return}
+    Start-Sleep -Milliseconds 100
+  }
+  throw "Tooltip did not close after moving away: $id"
+}
 function Read-ScreenPixel([int]$x,[int]$y){
   $bmp=New-Object Drawing.Bitmap(1,1)
   $g=[Drawing.Graphics]::FromImage($bmp)
@@ -266,6 +299,7 @@ try{
   $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
   if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Confirmed forecast reference must not show month navigation'}
   Capture 'forecast-reference'
+  Capture-HoverTip 'reportHead-f-done-5' '保護費反映月' 'tooltip-forecast-header'
   # Use actual mouse drags at the same narrow window width as the reported issue.
   $window=(Find 'reportHead-f-plan-3').Current.BoundingRectangle
   $handle=[IntPtr]$script:w.Current.NativeWindowHandle
@@ -393,6 +427,7 @@ try{
   $oldNavigation=$script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$monthCondition)
   if($oldNavigation -and !$oldNavigation.Current.IsOffscreen){throw 'Salary report must share confirmed report navigation design'}
   Capture 'salary-reference'
+  Capture-HoverTip 'reportCell-a-2026-12-3' '2026年11月末給料分' 'tooltip-salary-cell'
   Click 'edita2026-12'
   Capture 'salary-reference-menu'
   [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
@@ -550,6 +585,7 @@ try{
   }
   if($auditScroll.Current.VerticallyScrollable){$auditScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 200}
   Capture 'monthly'
+  Capture-HoverTip 'notice' '役所の計算書の⑧支給額を入力' 'tooltip-monthly-input'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
   Capture 'monthly-mismatch'
