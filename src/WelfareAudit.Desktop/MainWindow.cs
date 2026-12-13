@@ -611,12 +611,6 @@ public sealed class MainWindow : Window
         reportDescription.Margin=new(0,10,0,0);
         AutomationProperties.SetAutomationId(reportDescription,"reportListDescription");
         words.Children.Add(reportDescription);
-        if(!forecast)
-        {
-            var guide=T("提出目安：毎月10日まで",12,true);
-            AutomationProperties.SetAutomationId(guide,"actualListDueGuide");
-            guide.Margin=new(0,12,0,0);words.Children.Add(guide);
-        }
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
