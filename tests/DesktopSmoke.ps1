@@ -504,28 +504,34 @@ try{
   Assert-Text 'overallDiff' '差額：0 円'
   Assert-Text 'sSettlement' '-1,900 円'
   Assert-Text 'actualAmount' '実績収入認定額  8,600 円'
-  foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','oComputed','sComputed','settlementFormula','overallVerdict')){
+  # Navigation and headline verdict must be visible immediately; the approved
+  # spacious content below them may require ordinary vertical scrolling.
+  foreach($id in @('nav0','reportTab1','reportTab2','nav1','nav2','nav3','overallVerdict')){
     $el=Find $id
-    if($el.Current.IsOffscreen){throw "Required overview element not visible: $id"}
-    $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
-    if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
+    $r=$el.Current.BoundingRectangle;$w=$script:w.Current.BoundingRectangle
+    if($el.Current.IsOffscreen -or $r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required headline element clipped: $id $r"}
   }
-  # More readable overview can extend below the viewport at a narrow height.
-  # Keep the caption alignment assertion, but bring both captions into view first.
-  $auditScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
-  if((Find 'postDiff').Current.IsOffscreen){
-    if(!$auditScroll.Current.VerticallyScrollable){throw 'Difference section not reachable'}
-    $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::LargeIncrement)
-    Start-Sleep -Milliseconds 250
-    if((Find 'postDiff').Current.IsOffscreen){
-      $auditScroll.SetScrollPercent(-1,0)
-      for($i=0;$i -lt 20 -and (Find 'postDiff').Current.IsOffscreen;$i++){
-        $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
-        Start-Sleep -Milliseconds 80
-      }
+  function Assert-AuditReachable([string]$id){
+    $pane=Find 'pageScroll'
+    $sp=$pane.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    if($sp.Current.VerticallyScrollable){$sp.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 150}
+    for($step=0;$step -lt 60;$step++){
+      $el=Find $id
+      $r=$el.Current.BoundingRectangle;$view=$pane.Current.BoundingRectangle
+      if(!$el.Current.IsOffscreen -and !$r.IsEmpty -and $r.Top -ge $view.Top -and $r.Bottom -le $view.Bottom -and $r.Left -ge $view.Left -and $r.Right -le $view.Right){return}
+      if(!$sp.Current.VerticallyScrollable -or $sp.Current.VerticalScrollPercent -ge 100){break}
+      $sp.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
+      Start-Sleep -Milliseconds 100
     }
+    throw "Required overview element not fully reachable by scrolling: $id"
   }
-  if((Find 'postDiff').Current.IsOffscreen -or (Find 'totalDiff').Current.IsOffscreen){throw 'Difference captions not visible'}
+  foreach($id in @('oComputed','sComputed','settlementFormula')){Assert-AuditReachable $id}
+  if($overviewScroll.Current.VerticallyScrollable){$overviewScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 200}
+
+  Assert-AuditReachable 'postDiff'
+  Assert-AuditReachable 'totalDiff'
+  $auditScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if((Find 'postDiff').Current.IsOffscreen -or (Find 'totalDiff').Current.IsOffscreen){throw 'Difference captions not visible together'}
   foreach($id in @('postDiff','totalDiff')){
     $dRect=(Find $id).Current.BoundingRectangle
     $labelRect=(Find ($id+'Label')).Current.BoundingRectangle
