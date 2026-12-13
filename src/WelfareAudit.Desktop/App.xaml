@@ -7,6 +7,50 @@
   <SolidColorBrush x:Key="Line" Color="#E4E4E7"/>
   <SolidColorBrush x:Key="Success" Color="#008C00"/>
   <SolidColorBrush x:Key="Danger" Color="#B91C1C"/>
+  <!-- Shared hover help for every page. Keep the native tooltip lifetime and
+       placement behavior; only change its presentation. -->
+  <Style TargetType="ToolTip">
+   <Setter Property="OverridesDefaultStyle" Value="True"/>
+   <Setter Property="Background" Value="White"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="BorderBrush" Value="#E4E4E7"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="9,6"/>
+   <Setter Property="FontFamily" Value="Segoe UI, Yu Gothic UI, Meiryo"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="FontWeight" Value="Normal"/>
+   <Setter Property="HasDropShadow" Value="True"/>
+   <Setter Property="MaxWidth" Value="440"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="ToolTip">
+     <!-- Reserve transparent space for the shadow so it is not clipped by the popup. -->
+     <Border x:Name="shadowSpace" Padding="10,8,10,12" Background="Transparent" IsHitTestVisible="False">
+      <Border x:Name="bubble" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+       <Border.Effect>
+        <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.17"/>
+       </Border.Effect>
+       <ContentPresenter ContentSource="Content" RecognizesAccessKey="False">
+        <ContentPresenter.Resources>
+         <Style TargetType="TextBlock">
+          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="TextWrapping" Value="Wrap"/>
+         </Style>
+        </ContentPresenter.Resources>
+       </ContentPresenter>
+      </Border>
+     </Border>
+     <ControlTemplate.Triggers>
+      <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True">
+       <Setter TargetName="bubble" Property="Background" Value="{DynamicResource {x:Static SystemColors.InfoBrushKey}}"/>
+       <Setter TargetName="bubble" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.InfoTextBrushKey}}"/>
+       <Setter TargetName="bubble" Property="Effect" Value="{x:Null}"/>
+       <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.InfoTextBrushKey}}"/>
+      </DataTrigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
   <Style TargetType="ComboBox">
    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
    <Setter Property="Background" Value="White"/>
