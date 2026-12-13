@@ -341,6 +341,9 @@ try{
   $null=Assert-ReportDrag 'f' 5 'done'
   Capture 'forecast-narrow-after-resize'
   Click 'nav0'
+  if($script:w.Current.Name -like '*試作版*'){throw 'Prototype title is still visible'}
+  $prototype=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'試作版・限定基準／旧版の保存先は変更しません')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$prototype)){throw 'Prototype banner is still visible'}
   Assert-Text 'reportDueGuide' '報告の目安日：12月10日'
   Assert-Text 'aDueGuide' '提出目安：12月10日まで'
   Assert-Text 'fDueGuide' '報告目安：12月10日'
@@ -507,6 +510,22 @@ try{
     $r=$el.Current.BoundingRectangle; $w=$script:w.Current.BoundingRectangle
     if($r.IsEmpty -or $r.Top -lt $w.Top -or $r.Bottom -gt $w.Bottom -or $r.Left -lt $w.Left -or $r.Right -gt $w.Right){throw "Required overview element clipped: $id $r"}
   }
+  # More readable overview can extend below the viewport at a narrow height.
+  # Keep the caption alignment assertion, but bring both captions into view first.
+  $auditScroll=(Find 'pageScroll').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if((Find 'postDiff').Current.IsOffscreen){
+    if(!$auditScroll.Current.VerticallyScrollable){throw 'Difference section not reachable'}
+    $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::LargeIncrement)
+    Start-Sleep -Milliseconds 250
+    if((Find 'postDiff').Current.IsOffscreen){
+      $auditScroll.SetScrollPercent(-1,0)
+      for($i=0;$i -lt 20 -and (Find 'postDiff').Current.IsOffscreen;$i++){
+        $auditScroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::SmallIncrement)
+        Start-Sleep -Milliseconds 80
+      }
+    }
+  }
+  if((Find 'postDiff').Current.IsOffscreen -or (Find 'totalDiff').Current.IsOffscreen){throw 'Difference captions not visible'}
   foreach($id in @('postDiff','totalDiff')){
     $dRect=(Find $id).Current.BoundingRectangle
     $labelRect=(Find ($id+'Label')).Current.BoundingRectangle
@@ -514,6 +533,7 @@ try{
     if($dRect.IsEmpty -or $labelRect.IsEmpty -or [Math]::Abs(($dRect.Top+$dRect.Bottom-$labelRect.Top-$labelRect.Bottom)/2) -gt 2 -or $gap -lt 16 -or $gap -gt 40){throw "Difference result not adjacent to its upper caption: $id (gap=$gap)"}
     Write-Host "PASS: $id upper row, caption gap=$gap"
   }
+  if($auditScroll.Current.VerticallyScrollable){$auditScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 200}
   Capture 'monthly'
   Set-Field 'notice' '125700'
   Assert-Text 'overallVerdict' '不一致'
