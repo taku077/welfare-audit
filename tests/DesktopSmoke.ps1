@@ -249,7 +249,7 @@ try{
   )){
     $fixture.Months[$row[0]]=@{fDate=$row[1];fGross=$row[2];fDone='1';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
   }
-  $fixture.Months['2027-01']=@{fPlan='2027/01/10';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
+  $fixture.Months['2027-01']=@{fPlan='2027/01/23';fTrips='1';fTransit='1940';fWorker='サンプル担当者'}
   foreach($key in @('2026-09','2026-10','2026-11','2026-12','2027-01')){
     $record=$fixture.Months[$key]
     $record.aTrips='1';$record.aTransit='1940';$record.aWorker='サンプル担当者'
@@ -336,6 +336,10 @@ try{
   }
   Assert-ReportRowSpacing 'f'
   Assert-ReportHeaderSpacing 'f'
+  Assert-Text 'reportHead-f-plan-1' '目安日'
+  Assert-Text 'reportHead-f-done-1' '報告日'
+  Assert-Text 'reportCell-f-2027-01-1' '2027/01/10'
+  Assert-Text 'reportCell-f-2026-12-1' '2026/12/08'
   Capture 'forecast-narrow-before-resize'
   $savedWidth=Assert-ReportDrag 'f' 3
   $null=Assert-ReportDrag 'f' 5 'done'
@@ -344,16 +348,22 @@ try{
   if($script:w.Current.Name -like '*試作版*'){throw 'Prototype title is still visible'}
   $prototype=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'試作版・限定基準／旧版の保存先は変更しません')
   if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$prototype)){throw 'Prototype banner is still visible'}
-  Assert-Text 'reportDueGuide' '報告の目安日：12月10日'
-  Assert-Text 'aDueGuide' '提出目安：12月10日まで'
-  Assert-Text 'fDueGuide' '報告目安：12月10日'
-  Assert-Field 'aPlan' ''
+  Assert-Text 'reportDueGuide' '報告の目安日：2026/12/10'
+  Assert-Text 'aDueGuide' '提出目安：2026/12/10まで'
+  Assert-Text 'fDueGuide' '報告目安：2026/12/10'
+  foreach($id in @('aPlan','fPlan')){
+    $oldPlan=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+    if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$oldPlan)){throw "Editable planned date still exists: $id"}
+  }
   Capture 'tasks-report-due-december'
   Click 'monthNext'
-  Assert-Text 'reportDueGuide' '報告の目安日：1月10日'
-  Assert-Text 'aDueGuide' '提出目安：1月10日まで'
-  Assert-Text 'fDueGuide' '報告目安：1月10日'
-  Assert-Field 'fPlan' '2027/01/10'
+  Assert-Text 'reportDueGuide' '報告の目安日：2027/01/10'
+  Assert-Text 'aDueGuide' '提出目安：2027/01/10まで'
+  Assert-Text 'fDueGuide' '報告目安：2027/01/10'
+  foreach($id in @('aPlan','fPlan')){
+    $oldPlan=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
+    if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$oldPlan)){throw "Editable planned date still exists: $id"}
+  }
   Click 'monthPrev'
   Click 'reportTab1'
   if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Column width lost after tab switch'}
@@ -366,6 +376,10 @@ try{
   $null=Assert-ReportDrag 'a' 5 'done'
   Assert-ReportRowSpacing 'a'
   Assert-ReportHeaderSpacing 'a'
+  Assert-Text 'reportHead-a-plan-1' '目安日'
+  Assert-Text 'reportHead-a-done-1' '報告日'
+  Assert-Text 'reportCell-a-2027-01-1' '2027/01/10まで'
+  Assert-Text 'reportCell-a-2026-12-1' '2026/12/08'
   Capture 'salary-narrow-after-resize'
   Click 'reportTab1'
   $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
