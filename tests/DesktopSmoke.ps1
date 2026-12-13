@@ -324,12 +324,7 @@ try{
     $done=(Find "reportSection-$prefix-done").Current.BoundingRectangle
     $column=(Find "reportHead-$prefix-plan-1").Current.BoundingRectangle
     $planRow=(Find "reportCell-$prefix-2027-01-1").Current.BoundingRectangle
-    $lastHeader=$desc
-    if($prefix -eq 'a'){
-      $lastHeader=(Find 'actualListDueGuide').Current.BoundingRectangle
-      if($lastHeader.Top-$desc.Bottom -lt 10){throw 'Salary deadline is crowded'}
-    }
-    if($desc.Top-$title.Bottom -lt 9 -or $worker.Top-$lastHeader.Bottom -lt 24 -or
+    if($desc.Top-$title.Bottom -lt 9 -or $worker.Top-$desc.Bottom -lt 24 -or
        $planned.Top-$worker.Bottom -lt 24 -or $column.Top-$planned.Bottom -lt 10 -or
        $done.Top-$planRow.Bottom -lt 28){throw "Report header or section spacing is insufficient: $prefix"}
     Write-Host "PASS: report header spacing $prefix"
@@ -368,10 +363,10 @@ try{
   Click 'reportTab1'
   if([Math]::Abs((Find 'reportHead-f-plan-3').Current.BoundingRectangle.Width-$savedWidth) -gt 3){throw 'Column width lost after tab switch'}
   Click 'reportTab2'
-  Assert-Text 'actualListDueGuide' '提出目安：毎月10日まで'
-  $guide=(Find 'actualListDueGuide').Current
-  $titleBounds=$script:w.Current.BoundingRectangle
-  if($guide.IsOffscreen -or $guide.BoundingRectangle.Right -gt $titleBounds.Right -or $guide.BoundingRectangle.Width -lt 100){throw 'Salary submission guide not visible at narrow width'}
+  $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$guideCondition)){throw 'Redundant salary header guide still exists'}
+  $guideTextCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'提出目安：毎月10日まで')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$guideTextCondition)){throw 'Redundant salary header text still exists'}
   $null=Assert-ReportDrag 'a' 3
   $null=Assert-ReportDrag 'a' 5 'done'
   Assert-ReportRowSpacing 'a'
