@@ -327,11 +327,11 @@ try{
     $lastHeader=$desc
     if($prefix -eq 'a'){
       $lastHeader=(Find 'actualListDueGuide').Current.BoundingRectangle
-      if($lastHeader.Top-$desc.Bottom -lt 6){throw 'Salary deadline is crowded'}
+      if($lastHeader.Top-$desc.Bottom -lt 10){throw 'Salary deadline is crowded'}
     }
-    if($desc.Top-$title.Bottom -lt 5 -or $worker.Top-$lastHeader.Bottom -lt 12 -or
-       $planned.Top-$worker.Bottom -lt 18 -or $column.Top-$planned.Bottom -lt 8 -or
-       $done.Top-$planRow.Bottom -lt 20){throw "Report header or section spacing is insufficient: $prefix"}
+    if($desc.Top-$title.Bottom -lt 9 -or $worker.Top-$lastHeader.Bottom -lt 24 -or
+       $planned.Top-$worker.Bottom -lt 24 -or $column.Top-$planned.Bottom -lt 10 -or
+       $done.Top-$planRow.Bottom -lt 28){throw "Report header or section spacing is insufficient: $prefix"}
     Write-Host "PASS: report header spacing $prefix"
   }
   Assert-ReportRowSpacing 'f'
