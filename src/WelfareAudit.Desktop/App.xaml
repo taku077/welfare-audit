@@ -20,6 +20,9 @@
    <Setter Property="FontSize" Value="13"/>
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="HasDropShadow" Value="True"/>
+   <!-- Compensate for transparent shadow padding without moving the native mouse anchor. -->
+   <Setter Property="HorizontalOffset" Value="-10"/>
+   <Setter Property="VerticalOffset" Value="-8"/>
    <Setter Property="MaxWidth" Value="440"/>
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="ToolTip">
