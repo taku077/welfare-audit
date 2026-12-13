@@ -316,7 +316,26 @@ try{
     if([Math]::Abs(($amount.Top+$amount.Height/2)-($a.Top+$a.Height/2)) -gt 2){throw "Report row contents are not vertically centered: $prefix"}
     Write-Host "PASS: report row spacing $prefix pitch=$pitch"
   }
+  function Assert-ReportHeaderSpacing([string]$prefix){
+    $title=(Find 'reportListTitle').Current.BoundingRectangle
+    $desc=(Find 'reportListDescription').Current.BoundingRectangle
+    $worker=(Find 'reportListWorker').Current.BoundingRectangle
+    $planned=(Find "reportSection-$prefix-plan").Current.BoundingRectangle
+    $done=(Find "reportSection-$prefix-done").Current.BoundingRectangle
+    $column=(Find "reportHead-$prefix-plan-1").Current.BoundingRectangle
+    $planRow=(Find "reportCell-$prefix-2027-01-1").Current.BoundingRectangle
+    $lastHeader=$desc
+    if($prefix -eq 'a'){
+      $lastHeader=(Find 'actualListDueGuide').Current.BoundingRectangle
+      if($lastHeader.Top-$desc.Bottom -lt 6){throw 'Salary deadline is crowded'}
+    }
+    if($desc.Top-$title.Bottom -lt 5 -or $worker.Top-$lastHeader.Bottom -lt 12 -or
+       $planned.Top-$worker.Bottom -lt 18 -or $column.Top-$planned.Bottom -lt 8 -or
+       $done.Top-$planRow.Bottom -lt 20){throw "Report header or section spacing is insufficient: $prefix"}
+    Write-Host "PASS: report header spacing $prefix"
+  }
   Assert-ReportRowSpacing 'f'
+  Assert-ReportHeaderSpacing 'f'
   Capture 'forecast-narrow-before-resize'
   $savedWidth=Assert-ReportDrag 'f' 3
   $null=Assert-ReportDrag 'f' 5 'done'
@@ -343,6 +362,7 @@ try{
   $null=Assert-ReportDrag 'a' 3
   $null=Assert-ReportDrag 'a' 5 'done'
   Assert-ReportRowSpacing 'a'
+  Assert-ReportHeaderSpacing 'a'
   Capture 'salary-narrow-after-resize'
   Click 'reportTab1'
   $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
