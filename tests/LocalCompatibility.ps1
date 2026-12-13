@@ -351,7 +351,10 @@ function Stop-App {
   Checkpoint 'estimate-list'
   Click 'reportTab2'
   $null=Find 'actualYearFilter';$null=Find 'actualStatusFilter';$null=Find 'edita2032-03'
-  Assert-Text 'actualListDueGuide' '提出目安：毎月10日まで'
+  $guideCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'actualListDueGuide')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$guideCondition)){throw 'Redundant salary header guide still exists'}
+  $guideTextCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'提出目安：毎月10日まで')
+  if($script:w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$guideTextCondition)){throw 'Redundant salary header text still exists'}
   Assert-Text 'reportHead-a-plan-1' '目安日'
   Assert-Text 'reportHead-a-done-1' '報告日'
   Assert-Text 'reportCell-a-2032-04-1' '2032/04/10まで'
