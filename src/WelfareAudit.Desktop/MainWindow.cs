@@ -144,7 +144,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(save,Dock.Right);footer.Children.Add(save);
         AutomationProperties.SetAutomationId(savedMessage,"storageFooterMessage");savedMessage.Text="入力内容は自動保存されます";savedMessage.FontSize=12;savedMessage.Foreground=muted;savedMessage.Margin=new(20,0,0,0);savedMessage.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(savedMessage);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        scroll.Background=B("#F0F1F3");scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;scroll.Content=page;AutomationProperties.SetAutomationId(scroll,"pageScroll");
+        scroll.Background=white;scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;scroll.Content=page;AutomationProperties.SetAutomationId(scroll,"pageScroll");
         page.Margin=new(24,4,24,16);root.Children.Add(scroll);
         var overlay=new Grid();overlay.Children.Add(root);
         var toastBody=new DockPanel();
