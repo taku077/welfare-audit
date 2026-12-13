@@ -56,6 +56,8 @@ public sealed class MainWindow : Window
     private static Brush B(string color)=>(Brush)new BrushConverter().ConvertFromString(color)!;
     private static string Key(DateOnly d)=>d.ToString("yyyy-MM",CultureInfo.InvariantCulture);
     private static string YM(DateOnly d)=>$"{d.Year}年{d.Month}月";
+    // Report month, never the work month, pay month or benefit month.
+    private static string ReportDue(DateOnly d,bool forecast)=>new DateOnly(d.Year,d.Month,10).ToString("yyyy/MM/dd",CultureInfo.InvariantCulture)+(forecast?"":"まで");
     private static string Pay(DateOnly d)=>$"{d.Year}年{d.Month}月末給料分";
     private static string Money(long? n)=>n is long v?$"{v:N0} 円":"未確定";
     private static string Difference(long? n)=>n is long v?(v==0?"0 円（一致）":$"{v:+#,0;-#,0;0} 円（不一致）"):"判定保留";
@@ -633,7 +635,7 @@ public sealed class MainWindow : Window
     {
         if(sub!=0){ForecastWorkerLine();ReportList(sub==1);return;}
         var taskGuide=Card("",true);taskGuide.Children.Add(T(YM(month)+"の報告予定・提出状況",14,false,muted));
-        string due=$"{month.Month}月10日";
+        string due=ReportDue(month,true);
         var dueText=T("報告の目安日："+due,14,true);
         AutomationProperties.SetAutomationId(dueText,"reportDueGuide");
         dueText.Margin=new(0,8,0,0);taskGuide.Children.Add(dueText);
@@ -643,22 +645,21 @@ public sealed class MainWindow : Window
             string p=forecast?"f":"a";var work=month.AddMonths(forecast?-1:-2);var pay=month.AddMonths(forecast?0:-1);
             var c=Card(forecast?"給与見込み報告":"給与明細提出");
             c.Children.Add(T($"{YM(work)}勤務分（{Pay(pay)}） → {YM(month.AddMonths(1))}支給",16,true));
-            var guide=T((forecast?"報告目安：":"提出目安：")+due+(forecast?"":"まで"),13,false,muted);
+            var guide=T((forecast?"報告目安：":"提出目安：")+ReportDue(month,forecast),13,false,muted);
             AutomationProperties.SetAutomationId(guide,p+"DueGuide");
             guide.Margin=new(0,8,0,4);c.Children.Add(guide);
             var ck=new CheckBox{Content="報告完了",IsChecked=M(p+"Done")=="1",Margin=new(0,12,0,12)};
             AutomationProperties.SetAutomationId(ck,p+"Done");ck.Checked+=(_,_)=>{store.Set(Key(month),p+"Done","1",(forecast?"給与見込み":"給与明細")+"：報告完了");if(M(p+"Worker")=="")store.Set(Key(month),p+"Worker",S("worker"),(forecast?"給与見込み":"給与明細")+"：報告時の担当者");Changed();};ck.Unchecked+=(_,_)=>{store.Set(Key(month),p+"Done","0",(forecast?"給与見込み":"給与明細")+"：報告完了");Changed();};c.Children.Add(ck);
             var g=GridCols(1,1);var l=new StackPanel{Margin=new(0,0,12,0)};var r=new StackPanel{Margin=new(12,0,0,0)};
-            MonthField(l,"報告予定日",p+"Plan",false);MonthField(r,"実際の報告日",p+"Date",false);
+            MonthField(l,"実際の報告日",p+"Date",false);MonthField(r,"報告時の担当者（任意）",p+"Worker",false);
             MonthField(l,forecast?"見込み給与額":"実際給与総額",p+"Gross");MonthField(r,"交通費",p+"Transit");
             MonthField(l,"通勤回数",p+"Trips");if(!forecast)MonthField(r,"雇用保険料等",p+"Insurance");
-            MonthField(r,"報告時の担当者（任意）",p+"Worker",false);
             Put(g,l,0);Put(g,r,1);c.Children.Add(g);MonthField(c,"備考",p+"Memo",false);
         }
         var next=Card("来月にやること");var nm=month.AddMonths(1);
-        next.Children.Add(T($"給与明細提出：{YM(nm.AddMonths(-2))}勤務分（{Pay(nm.AddMonths(-1))}）　予定 {M("aPlan",nm)}"));
-        next.Children.Add(T($"給与見込み報告：{YM(nm.AddMonths(-1))}勤務分（{Pay(nm)}）　予定 {M("fPlan",nm)}"));
-        next.Children.Add(Btn("来月の予定を入力","nextPlan",()=>Move(1)));
+        next.Children.Add(T($"給与明細提出：{YM(nm.AddMonths(-2))}勤務分（{Pay(nm.AddMonths(-1))}）　目安日 {ReportDue(nm,false)}"));
+        next.Children.Add(T($"給与見込み報告：{YM(nm.AddMonths(-1))}勤務分（{Pay(nm)}）　目安日 {ReportDue(nm,true)}"));
+        next.Children.Add(Btn("来月にやることを確認","nextPlan",()=>Move(1)));
     }
     private void ReportList(bool forecast)
     {
@@ -667,7 +668,7 @@ public sealed class MainWindow : Window
         int range=forecast?forecastDisplayRange:actualDisplayRange;
         int stateFilter=forecast?reportFilter:actualReportFilter;
         int monthsToShow=range==0?24:12;
-        for(int i=0;i<monthsToShow;i++){var d=new DateOnly(viewYear,1,1).AddMonths(i);if(new[]{"Date","Plan","Gross","Done","Memo"}.Any(f=>M(p+f,d)!=""))dates.Add(d);}
+        for(int i=0;i<monthsToShow;i++){var d=new DateOnly(viewYear,1,1).AddMonths(i);if((forecast?new[]{"Date","Gross","Done","Memo","Trips","Transit","Worker"}:new[]{"Date","Gross","Done","Memo","Trips","Transit","Worker","Insurance"}).Any(f=>M(p+f,d)!=""))dates.Add(d);}
         bool Within(DateOnly d)=>d.Year==viewYear||(range==0&&d.Year==viewYear+1);
         var next=month.AddMonths(1);if(Within(month)&&!dates.Contains(month))dates.Add(month);if(Within(next)&&!dates.Contains(next))dates.Add(next);
         var widths=forecast?forecastColumnWidths:actualColumnWidths;
@@ -735,7 +736,7 @@ public sealed class MainWindow : Window
             }
             string group=done?"done":"plan";
             var header=ReportColumns();header.MinHeight=19;int col=0;
-            foreach(var label in new[]{"状況","報告日・予定日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
+            foreach(var label in new[]{"状況",done?"報告日":"目安日","勤務対象年月","何月末給料分",forecast?"見込み額":"給与額","保護費反映月","通勤回数・交通費","担当者","操作"})
             {
                 var heading=T(label=="操作"?"":label,11,false,muted);
                 heading.Margin=new(col==0?14:6,0,3,0);
@@ -753,9 +754,11 @@ public sealed class MainWindow : Window
                 if(done)badge.Child=new TextBlock{Text="✓",Foreground=white,FontSize=8,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
                 state.Children.Add(badge);state.Children.Add(T(done?"報告済み":"報告予定",11,true));
                 Put(row,state,0);
-                string date=M(p+(done?"Date":"Plan"),d);
+                string actualDate=M(p+"Date",d);
+                string dueDate=ReportDue(d,forecast);
+                string date=done?(actualDate==""?"未入力":actualDate):dueDate;
                 void Cell(string value,int column,int size,bool bold=false){var t=T(value,size,bold);t.Margin=new(6,0,3,0);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;t.ToolTip=value;AutomationProperties.SetAutomationId(t,"reportCell-"+p+"-"+Key(d)+"-"+column);Put(row,t,column);}
-                Cell(date==""?"日付未定":date,1,12);
+                Cell(date,1,12);
                 Cell(YM(d.AddMonths(forecast?-1:-2))+"勤務分",2,12,true);
                 Cell(Pay(d.AddMonths(forecast?0:-1)),3,12);
                 string amount;try{amount=Money(N(M(p+"Gross",d)));}catch(FormatException){amount="入力確認";}
@@ -774,7 +777,7 @@ public sealed class MainWindow : Window
                     edit.Padding=new(0);edit.Margin=new(0);edit.MinHeight=18;
                     ((TextBlock)edit.Content).FontSize=14;AutomationProperties.SetName(edit,"操作");edit.ToolTip="操作";
                     var menu=new ContextMenu{Style=(Style)FindResource("ForecastRowMenu"),Width=100,Background=white,BorderBrush=line,BorderThickness=new(1),Padding=new(3),PlacementTarget=edit,Placement=System.Windows.Controls.Primitives.PlacementMode.Relative};
-                    string detail=$"勤務対象年月：{YM(d.AddMonths(forecast?-1:-2))}勤務分\n給与：{Pay(d.AddMonths(forecast?0:-1))}\n保護費反映月：{YM(d.AddMonths(1))}支給分\n報告日・予定日：{date}\n{(forecast?"見込み額":"給与額")}：{amount}\n通勤回数：{trips}\n交通費：{shownTransit}\n担当者：{workerName}\n備考：{M(p+"Memo",d)}";
+                    string detail=$"勤務対象年月：{YM(d.AddMonths(forecast?-1:-2))}勤務分\n給与：{Pay(d.AddMonths(forecast?0:-1))}\n保護費反映月：{YM(d.AddMonths(1))}支給分\n目安日：{dueDate}\n実際の報告日：{(actualDate==""?"未入力":actualDate)}\n{(forecast?"見込み額":"給与額")}：{amount}\n通勤回数：{trips}\n交通費：{shownTransit}\n担当者：{workerName}\n備考：{M(p+"Memo",d)}";
                     if(!forecast)detail+="\n雇用保険料等："+M("aInsurance",d);
                     void Item(string title,string icon,Action action){
                         var item=new MenuItem{Style=(Style)FindResource("ForecastRowMenuItem"),FontSize=12,Padding=new(4,2,4,2),Header=title,Icon=ReportIcon(icon,12)};
