@@ -31,7 +31,7 @@ public sealed class MainWindow : Window
     private readonly Border toast=new(){Visibility=Visibility.Collapsed};
     private readonly TextBlock toastDetail=new();
     private readonly TextBlock monthLabel=new();
-    private readonly DockPanel forecastHeader=new(){Margin=new(24,16,24,8)};
+    private readonly DockPanel forecastHeader=new(){Margin=new(24,20,24,12)};
     private DockPanel normalHeader=null!,saveFooter=null!;
     private int? forecastDisplayYear;
     private int forecastDisplayRange;
@@ -592,20 +592,20 @@ public sealed class MainWindow : Window
         AutomationProperties.SetAutomationId(reportTitle,"reportListTitle");
         words.Children.Add(reportTitle);
         var reportDescription=T(forecast?"給与見込みの報告予定と報告済みの一覧です。":"給与明細の報告予定と報告済みの一覧です。",11,false,muted);
-        reportDescription.Margin=new(0,6,0,0);
+        reportDescription.Margin=new(0,10,0,0);
         AutomationProperties.SetAutomationId(reportDescription,"reportListDescription");
         words.Children.Add(reportDescription);
         if(!forecast)
         {
             var guide=T("提出目安：毎月10日まで",12,true);
             AutomationProperties.SetAutomationId(guide,"actualListDueGuide");
-            guide.Margin=new(0,8,0,0);words.Children.Add(guide);
+            guide.Margin=new(0,12,0,0);words.Children.Add(guide);
         }
         heading.Children.Add(words);forecastHeader.Children.Add(heading);
     }
     private void ForecastWorkerLine()
     {
-        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,10,0,22)};
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,16,0,26)};
         row.Children.Add(ReportIcon("person",15));
         var workerLabel=T("担当ケースワーカー："+(S("worker")==""?"未設定":S("worker")),13,true);
         AutomationProperties.SetAutomationId(workerLabel,"reportListWorker");
@@ -709,10 +709,10 @@ public sealed class MainWindow : Window
         {
             if(stateFilter==1&&done||stateFilter==2&&!done)continue;
             var items=dates.Where(d=>(M(p+"Done",d)=="1")==done).OrderByDescending(d=>done?d:DateOnly.MaxValue.AddDays(-d.DayNumber)).ToList();
-            var card=new StackPanel{Margin=new(0,0,0,24)};
+            var card=new StackPanel{Margin=new(0,0,0,28)};
             {
                 page.Children.Add(card);
-                var heading=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,10)};
+                var heading=new StackPanel{Orientation=Orientation.Horizontal,Margin=new(0,0,0,12)};
                 heading.Children.Add(ReportIcon(done?"check":"calendar",16));
                 var sectionLabel=T((done?"報告済み":"今後の報告予定")+$"（{items.Count}件）",15,true);
                 AutomationProperties.SetAutomationId(sectionLabel,"reportSection-"+p+"-"+(done?"done":"plan"));
