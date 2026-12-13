@@ -322,7 +322,7 @@ public sealed class MainWindow : Window
     {Field(p,label,field,S(field),v=>store.SetRateInput(Key(month),field,v,label),num);}
     private void CompareRow(Panel parent,string label,string left,string right,string? leftResult=null,string? rightResult=null,string? note=null,bool compact=false)
     {
-        var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,compact?3:3,0,compact?3:3);Put(row,T(label,14),0);
+        var row=GridCols(1.05,1.25,1.25);row.Margin=new(0,3,0,3);Put(row,T(label,14),0);
         var a=new StackPanel{Margin=new(10,0,6,0),VerticalAlignment=VerticalAlignment.Center};var b=new StackPanel{Margin=new(10,0,0,0),VerticalAlignment=VerticalAlignment.Center};
         void Add(StackPanel panel,string field,string? result,string side)
         {
