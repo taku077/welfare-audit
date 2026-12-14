@@ -242,7 +242,8 @@ public sealed class MainWindow : Window
         var row=new DockPanel();
         var jump=DetailJump(id,action);
         DockPanel.SetDock(jump,Dock.Right);row.Children.Add(jump);
-        row.Children.Add(T(heading,17,true));return row;
+        var title=T(heading,17,true);AutomationProperties.SetAutomationId(title,id+"Title");
+        row.Children.Add(title);return row;
     }
     // Separate related controls by their enclosing block, not by per-row rules.
     private Border SectionBox(UIElement child,Thickness margin,Thickness padding)
@@ -400,10 +401,10 @@ public sealed class MainWindow : Window
         var forecastBlock=new StackPanel();
         var actualBlock=new StackPanel();
         var months=Audit.ReportMonths(month);
-        forecastBlock.Children.Add(DetailHeading("▤  当月の見込み収入認定額の計算","jumpForecast",()=>forecastSection?.BringIntoView()));
+        forecastBlock.Children.Add(DetailHeading("当月の見込み収入認定額の計算","jumpForecast",()=>forecastSection?.BringIntoView()));
         var forecastPeriod=T($"{YM(months.ForecastWork)}勤務分（{Pay(months.ForecastPay)}）",13);forecastPeriod.Margin=new(0,5,0,3);forecastBlock.Children.Add(forecastPeriod);
         Out(forecastBlock,"forecastFormula",15,true,TextAlignment.Left);
-        actualBlock.Children.Add(DetailHeading("⚖  前月分の精算","jumpActual",()=>actualSection?.BringIntoView()));
+        actualBlock.Children.Add(DetailHeading("前月分の精算","jumpActual",()=>actualSection?.BringIntoView()));
         var actualPeriod=T($"{YM(months.ActualWork)}勤務分（{Pay(months.ActualPay)}）",13);actualPeriod.Margin=new(0,5,0,3);actualBlock.Children.Add(actualPeriod);
         Out(actualBlock,"actualAmount",16,true,TextAlignment.Left);
         Out(actualBlock,"actualFormula",14,false,TextAlignment.Left);outputs["actualFormula"].Margin=new(0,8,0,8);
