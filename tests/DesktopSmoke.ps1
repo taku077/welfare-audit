@@ -584,6 +584,8 @@ try{
     Write-Host "PASS: $id upper row, caption gap=$gap"
   }
   if($auditScroll.Current.VerticallyScrollable){$auditScroll.SetScrollPercent(-1,0);Start-Sleep -Milliseconds 200}
+  Assert-Text 'jumpForecastTitle' '当月の見込み収入認定額の計算'
+  Assert-Text 'jumpActualTitle' '前月分の精算'
   Capture 'monthly'
   Capture-HoverTip 'notice' '役所の計算書の⑧支給額を入力' 'tooltip-monthly-input'
   Set-Field 'notice' '125700'
